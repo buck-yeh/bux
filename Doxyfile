@@ -48,7 +48,7 @@ PROJECT_NAME           = "bux API Reference"
 # could be handy for archiving the generated documentation or if some version
 # control system is used.
 
-PROJECT_NUMBER         = 1.12.6
+PROJECT_NUMBER         = 1.13.0
 
 # Using the PROJECT_BRIEF tag one can provide an optional one line description
 # for a project that appears at the top of each page and should give viewers a
@@ -2890,8 +2890,9 @@ INTERACTIVE_SVG        = NO
 # The DOT_PATH tag can be used to specify the path where the dot tool can be
 # found. If left blank, it is assumed the dot tool can be found in the path.
 # This tag requires that the tag HAVE_DOT is set to YES.
+# DoxyDot/dot strips the false self-call arrows, then runs dot from the path.
 
-DOT_PATH               =
+DOT_PATH               = $(PWD)/DoxyDot
 
 # The DOTFILE_DIRS tag can be used to specify one or more directories that
 # contain dot files that are included in the documentation (see the \dotfile

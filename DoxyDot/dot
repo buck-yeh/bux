@@ -1,0 +1,15 @@
+#!/bin/sh
+# Doxyfile's DOT_PATH points here.
+# Doxygen's built-in C++ parser records every function as referencing itself,
+# so its call/caller graphs draw a false self-arrow on nearly every node.
+# Strip every "NodeN -> NodeN" edge from the .dot files Doxygen passes in,
+# then hand the same arguments to the real dot found in PATH.
+for arg; do
+    case $arg in
+    *.dot)
+        [ -f "$arg" ] || continue
+        sed '/^ *\(Node[0-9][0-9]*\) -> \1 /d' "$arg" > "$arg.tmp" && mv "$arg.tmp" "$arg"
+        ;;
+    esac
+done
+exec dot "$@"

@@ -1,12 +1,16 @@
 <!-- TOC -->
 
+- [2026/12/12 Claude Code Opus 5.5 / Extra](#20261212-claude-code-opus-55--extra)
 - [2026/08/23 Claude Code Opus 5 / Max](#20260823-claude-code-opus-5--max)
 - [2026/08/16 Claude Code Opus 5 / Max](#20260816-claude-code-opus-5--max)
 
 <!-- /TOC -->
 
-## `2026/08/23` Claude Code Opus 5 / Max
+## `2026/12/12` Claude Code Opus 5.5 / Extra
+Caller graphs and callee graphs generated from `Doxyfile` often have an arrow pointing to the method/function itself, this is not true and irritating, please turn that off for me.
 
+
+## `2026/08/23` Claude Code Opus 5 / Max
 Summarize usage of `include/logger.h` in `doc/tldr-logger.h`
 
 ## `2026/08/16` Claude Code Opus 5 / Max
