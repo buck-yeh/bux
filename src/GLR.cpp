@@ -1,6 +1,9 @@
 #include "GLR.h"
 #include "StrUtil.h"    // HRTN()
 #include <format>       // std::format()
+#include <functional>   // std::cref()
+#include <memory>       // std::make_shared<>()
+#include <utility>      // std::exchange(), std::move()
 
 namespace bux {
 namespace GLR {
@@ -24,22 +27,7 @@ std::string I_ParserPolicy::printToken(T_LexID token) const
     if (getTokenName(token, name))
         return name;
 
-    switch (token)
-    {
-    case TID_EOF:
-        return "bux::TID_EOF";
-    case ROOT_NID:
-        return "<@> aka bux::ROOT_NID";
-    default:
-        if (token >= TOKENGEN_LB)
-            return std::format("bux::TOKENGEN_LB+{}", token - TOKENGEN_LB);
-
-        auto out = std::format("0x{:x}", token);
-        if (isascii(int(token)))
-            out.append(" or \'").append(asciiLiteral(token)) += '\'';
-
-        return out;
-    }
+    return defaultTokenName(token);
 }
 
 C_Parser::C_Parser(const I_ParserPolicy &policy): m_policy(policy)
@@ -57,31 +45,30 @@ void C_Parser::add(T_LexID token, unsigned line, unsigned col, I_LexAttr *unowne
 {
     C_LexInfo   info;
     info.m_attr.reset(unownedAttr);
-    info.m_pos.m_Source = m_srcPath;
-    info.m_pos.m_Line = line;
-    info.m_pos.m_Col  = col;
+    info.m_pos = {m_srcPath, line, col};
 
     if (!m_accepted.empty())
         onError(info, "Already accepted");
 
-    std::vector<std::pair<C_StateLR1Ptr,F_OncePostShift>> reduced;
+    std::vector<T_Reduced> reduced;
     C_StateLR1Ptrs  nextTops;
 Again:
     C_StateLR1Ptrs  curTops{m_curTops};
-    while (!reduced.empty() || !curTops.empty() || !m_added)
+    auto start_pending = !m_added;  // Nothing consumed so far - the empty stack, i.e. the starting state, is yet to be tried
+    while (!reduced.empty() || !curTops.empty() || start_pending)
     {
-        m_added = true;
+        start_pending = false;
 
         C_StateLR1Ptr iTop;
         F_OncePostShift iPostShift;
         if (!reduced.empty())
         {
-            std::tie(iTop,iPostShift) = reduced.back();
+            std::tie(iTop,iPostShift) = std::move(reduced.back());
             reduced.pop_back();
         }
         else if (!curTops.empty())
         {
-            iTop = curTops.back();
+            iTop = std::move(curTops.back());
             curTops.pop_back();
         }
         const auto fromState = state(iTop);
@@ -90,13 +77,13 @@ Again:
             {
             case ACTION_SHIFT:
                 {
-                    C_StateLR1Ptr t{new C_StateLR1};
+                    auto t = std::make_shared<C_StateLR1>();
                     t->m_prev = iTop;
                     t->m_StateID = m_policy.nextState(fromState, token);
                     t->m_TokenID = token;
                     static_cast<C_LexInfo&>(*t) = info;
                     if (!iPostShift)
-                        nextTops.emplace_back(t);
+                        nextTops.emplace_back(std::move(t));
                     else
                     {
                         C_Parser nestedGLR{*this, t};
@@ -110,7 +97,7 @@ Again:
                 if (!iPostShift)
                 {
                     if (auto ret = reduceOn(m_policy.getAcceptId(), iTop, info))
-                        m_accepted.push_back(ret->first); // ret->second not checked
+                        m_accepted.push_back(std::move(ret->first)); // ret->second not checked
                     else
                         onError(info, "Reduction error on acception");
                 }
@@ -118,8 +105,7 @@ Again:
                 {
                     C_Parser nestedGLR{*this, iTop};
                     iPostShift(nestedGLR);
-                    for (auto &k: nestedGLR.m_curTops)
-                        m_accepted.push_back(k);
+                    m_accepted.insert(m_accepted.end(), nestedGLR.m_curTops.begin(), nestedGLR.m_curTops.end());
 
                     if (!nestedGLR.m_accepted.empty())
                         onError(info, "Doubly accepted");
@@ -132,9 +118,9 @@ Again:
                     if (auto ret = reduceOn(prodId, iTop, info))
                     {
                         if (ret->second)
-                            reduced.emplace_back(*ret);
+                            reduced.emplace_back(std::move(*ret));
                         else
-                            curTops.emplace_back(ret->first);
+                            curTops.emplace_back(std::move(ret->first));
                     }
                     else
                         onError(info, "Reduction error on production "+std::to_string(prodId));
@@ -179,6 +165,7 @@ Again:
         }
         return onError(info, out);
     }
+    m_added = true;
     m_curTops.swap(nextTops);
 }
 
@@ -199,6 +186,7 @@ auto C_Parser::reduceOn(size_t id, C_StateLR1Ptr iTop, const C_SourcePos &pos) -
     m_policy.getReduceInfo(id, ri);
     C_StateLR1Ptrs arr;
     const size_t size = ri.m_PopLength;
+    arr.reserve(size);
     while (arr.size() < size)
     {
         if (!iTop)
@@ -208,48 +196,35 @@ auto C_Parser::reduceOn(size_t id, C_StateLR1Ptr iTop, const C_SourcePos &pos) -
         iTop = iTop->m_prev;
     }
 
-    C_StateLR1Ptr r{new C_StateLR1};
+    auto r = std::make_shared<C_StateLR1>();
     F_OncePostShift ps;
     if (ri.m_Reduce)
-        ri.m_Reduce(*this, [&](size_t n)->C_LexInfo& {
+    {
+        const auto get_produced = [&](size_t n)->C_LexInfo& {
             if (n >= size)
                 onError(pos, "Production["+std::to_string(id)+"] out of range "+std::to_string(n)+'/'+std::to_string(size));
 
             return *arr.rbegin()[int(n)];
-        }, r->m_attr, ps);
+        };
+        ri.m_Reduce(*this, std::cref(get_produced), r->m_attr, ps); // std::cref() spares F_GetProduced a heap allocation
+    }
 
     r->m_pos = size? arr.back()->m_pos: pos;
-    r->m_prev = iTop;
     const auto curStateId = state(iTop);
+    r->m_prev = std::move(iTop);
     r->m_StateID = ri.m_ResultID != ROOT_NID? m_policy.nextState(curStateId, ri.m_ResultID): curStateId;
     r->m_TokenID = ri.m_ResultID;
-    return std::optional<T_Reduced>{std::in_place, r, ps};
+    return std::optional<T_Reduced>{std::in_place, std::move(r), std::move(ps)};
 }
 
 std::string_view C_Parser::setSource(std::string_view src)
 {
-    const auto ret = m_srcPath;
-    m_srcPath = src;
-    return ret;
+    return std::exchange(m_srcPath, src);
 }
 
 T_StateID C_Parser::state(C_StateLR1Ptr &p)
 {
     return p? p->m_StateID: decltype(p->m_StateID){};
-}
-
-C_Parser::C_StateLR1::C_StateLR1(C_StateLR1 &another):
-    C_LexInfo(another),
-    m_StateID(another.m_StateID),
-    m_TokenID(another.m_TokenID)
-{
-}
-
-void C_Parser::C_StateLR1::operator=(C_StateLR1 &another)
-{
-    C_LexInfo::operator=(another);
-    m_StateID =another.m_StateID;
-    m_TokenID =another.m_TokenID;
 }
 
 } // namespace GLR

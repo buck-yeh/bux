@@ -23,8 +23,7 @@ void catchSE(bool useOldHookFirst =true);
     throw exp_class(std::format(__FILE__ "(" __DATE__ ")#{} {}: " fmtStr, __LINE__, CUR_FUNC_, ##__VA_ARGS__))
 #define RAW_THROW_AS(exp_class,fmtStr,...) \
     throw exp_class(std::format(fmtStr, ##__VA_ARGS__))
-#define THROW_CLASS(exp_class) \
-    throw exp_class(std::format(__FILE__ "(" __DATE__ ")#{} {}: ", __LINE__, CUR_FUNC_))
+#define THROW_CLASS(exp_class) THROW_AS(exp_class, "")
 
 #define LOGIC_ERROR(fmtStr,...) THROW_AS(std::logic_error, fmtStr, ##__VA_ARGS__)
     ///< \brief Wrap __FILE__(__DATE__)\#__LINE__ __FUNCTION__: msg into std::logic_error

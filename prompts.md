@@ -1,15 +1,15 @@
 <!-- TOC -->
 
-- [/08/23 Claude Code Opus 5 / Max](#0823-claude-code-opus-5--max)
-- [/08/16 Claude Code Opus 5 / Max](#0816-claude-code-opus-5--max)
+- [2026/08/23 Claude Code Opus 5 / Max](#20260823-claude-code-opus-5--max)
+- [2026/08/16 Claude Code Opus 5 / Max](#20260816-claude-code-opus-5--max)
 
 <!-- /TOC -->
 
-## 2026/08/23 Claude Code Opus 5 / Max
+## `2026/08/23` Claude Code Opus 5 / Max
 
 Summarize usage of `include/logger.h` in `doc/tldr-logger.h`
 
-## 2026/08/16 Claude Code Opus 5 / Max
+## `2026/08/16` Claude Code Opus 5 / Max
 
 `test/test_lexbase.cpp` id complained by CXX
 ~~~

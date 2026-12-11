@@ -1,7 +1,20 @@
 #include "LR1.h"
 #include "StrUtil.h"    // HRTN()
+#include <algorithm>    // std::ranges::find()
 #include <format>       // std::format()
+#include <functional>   // std::cref()
 #include <limits>       // std::numeric_limits<>
+#include <ranges>       // std::views::drop()
+#include <utility>      // std::exchange()
+
+namespace {
+
+//
+//      In-Module Constants
+//
+constexpr auto g_noErrState = std::numeric_limits<bux::T_StateID>::max();   // m_ErrState when no syntax error is pending
+
+} // namespace
 
 namespace bux {
 namespace LR1 {
@@ -25,27 +38,12 @@ std::string I_ParserPolicy::printToken(T_LexID token) const
     if (getTokenName(token, name))
         return name;
 
-    switch (token)
-    {
-    case TID_EOF:
-        return "bux::TID_EOF";
-    case ROOT_NID:
-        return "<@> aka bux::ROOT_NID";
-    default:
-        if (token >= TOKENGEN_LB)
-            return std::format("bux::TOKENGEN_LB+{}", token - TOKENGEN_LB);
-
-        std::string out = std::format("0x{:x}", token);
-        if (isascii(int(token)))
-            out += std::format(" or \'{}\'", asciiLiteral(token));
-
-        return out;
-    }
+    return defaultTokenName(token);
 }
 
 C_Parser::C_Parser(const I_ParserPolicy &policy):
     m_Policy(policy),
-    m_ErrState(std::numeric_limits<T_StateID>::max()),
+    m_ErrState(g_noErrState),
     m_ShiftCountdown(0),
     m_Accepted(false)
 {
@@ -55,9 +53,7 @@ void C_Parser::add(T_LexID token, unsigned line, unsigned col, I_LexAttr *unowne
 {
     C_LexInfo   info;
     info.m_attr.assign(unownedAttr, true);
-    info.m_pos.m_Source = m_CurSrc;
-    info.m_pos.m_Line = line;
-    info.m_pos.m_Col  = col;
+    info.m_pos = {m_CurSrc, line, col};
 
     C_StateStackLR1 unreadStack;
     add(token, info, unreadStack);
@@ -76,21 +72,14 @@ Again:
     case ACTION_SHIFT:
         shift(token, info);
         if (m_ShiftCountdown && !--m_ShiftCountdown)
-            // Call and forget
-        {
-            std::function<void()> t;
-            t.swap(m_OnPostShift);
-            t();
-        }
+            std::exchange(m_OnPostShift, {})(); // Call and forget
+
         break;
     case ACTION_ACCEPT:
         if (m_OnPostShift)
-            // Call and forget
         {
-            std::function<void()> t;
-            t.swap(m_OnPostShift);
             m_ShiftCountdown = 0;
-            t();
+            std::exchange(m_OnPostShift, {})(); // Call and forget
         }
         if (!reduceOn(m_Policy.getAcceptId(), info))
             onError(info, "Reduction error on acception");
@@ -101,7 +90,7 @@ Again:
         if (m_Policy.changeToken(token, info.m_attr))
             goto Again;
 
-        if (m_ErrState == std::numeric_limits<T_StateID>::max())
+        if (m_ErrState == g_noErrState)
         {
             m_ErrState = currentState();
             m_ErrToken = token;
@@ -128,15 +117,9 @@ Again:
             else
             {
                 out += std::format("\nStack[{}] Dump:", m_CurStack.size()-1);
-                bool first = true;
-                for (const auto &i: m_CurStack)
-                {
-                    if (first)
-                        first = false;
-                    else
-                        out += std::format("\n({},{})\t{}\ts={}\tt={}",
-                                i.m_pos.m_Line, i.m_pos.m_Col, i.m_attr?HRTN(*i):"", i.m_StateID, m_Policy.printToken(i.m_TokenID));
-                }
+                for (const auto &i: m_CurStack | std::views::drop(1))
+                    out += std::format("\n({},{})\t{}\ts={}\tt={}",
+                            i.m_pos.m_Line, i.m_pos.m_Col, i.m_attr?HRTN(*i):"", i.m_StateID, m_Policy.printToken(i.m_TokenID));
             }
             onError(m_ErrPos, out);
             if (token == TID_EOF)
@@ -144,7 +127,7 @@ Again:
             else
             {
                 panicRollback(unreadStack); // panic mode the cheapest
-                m_ErrState = std::numeric_limits<T_StateID>::max();
+                m_ErrState = g_noErrState;
             }
         }
         break;
@@ -154,12 +137,13 @@ Again:
             const size_t prodId = actionid - ACTION_REDUCE_MIN;
             if (reduceOn(prodId, info.m_pos))
             {
-                m_ErrState = std::numeric_limits<T_StateID>::max();
+                m_ErrState = g_noErrState;
                 goto Again;
             }
             onError(info, "Reduction error on production "+std::to_string(prodId));
         }
-        onError(info, "Unknown action id "+std::to_string(actionid));
+        else
+            onError(info, "Unknown action id "+std::to_string(actionid));
     } // switch (actionid)
 
     // Consume unread
@@ -187,13 +171,7 @@ void C_Parser::onError(const C_SourcePos &pos, std::string_view message)
 
 void C_Parser::panicRollback(C_StateStackLR1 &unreadStack)
 {
-    size_t finalSize;
-    for (finalSize = 0; finalSize < m_CurStack.size(); ++finalSize)
-    {
-        if (m_CurStack[finalSize].m_TokenID == m_Policy.m_IdError)
-            break;
-    }
-
+    const auto finalSize = size_t(std::ranges::find(m_CurStack, m_Policy.m_IdError, &C_StateLR1::m_TokenID) - m_CurStack.begin());
     while (!unreadStack.empty())
     {
         m_CurStack.push(unreadStack.top());
@@ -251,43 +229,42 @@ bool C_Parser::reduceOn(size_t id, const C_SourcePos &pos)
 {
     I_ParserPolicy::C_ReduceInfo ri;
     m_Policy.getReduceInfo(id, ri);
-    if (m_CurStack.size() >= ri.m_PopLength)
+    if (m_CurStack.size() < ri.m_PopLength)
+        return false;
+
+    const auto base = m_CurStack.end() - ri.m_PopLength;
+    C_LexInfo li;
+    if (ri.m_Reduce)
     {
-        const auto base = m_CurStack.end() - ri.m_PopLength;
-        C_LexInfo li;
-        if (ri.m_Reduce)
-            ri.m_Reduce(*this,
-                        [=,this,size=ri.m_PopLength](size_t n)->C_LexInfo& {
-                            if (n >= size)
-                                onError(pos, "Production["+std::to_string(id)+"] out of range "+std::to_string(n)+'/'+std::to_string(size));
+        const auto get_produced = [=,this,size=ri.m_PopLength](size_t n)->C_LexInfo& {
+            if (n >= size)
+                onError(pos, "Production["+std::to_string(id)+"] out of range "+std::to_string(n)+'/'+std::to_string(size));
 
-                            return base[n];
-                        }, li.m_attr);
-        if (ri.m_PopLength)
-        {
-            li.m_pos = base->m_pos;
-            m_CurStack.pop(ri.m_PopLength);
-        }
-        else
-            li.m_pos = pos;
-
-        shift(ri.m_ResultID, li);
-        return true;
+            return base[n];
+        };
+        ri.m_Reduce(*this, std::cref(get_produced), li.m_attr); // std::cref() spares F_GetProduced a heap allocation
     }
-    return false;
+    if (ri.m_PopLength)
+    {
+        li.m_pos = base->m_pos;
+        m_CurStack.pop(ri.m_PopLength);
+    }
+    else
+        li.m_pos = pos;
+
+    shift(ri.m_ResultID, li);
+    return true;
 }
 
 void C_Parser::reservePostShift(std::function<void()> calledOnce, unsigned shifts)
 {
     m_ShiftCountdown = shifts;
-    m_OnPostShift = calledOnce;
+    m_OnPostShift = std::move(calledOnce);
 }
 
 std::string_view C_Parser::setSource(std::string_view src)
 {
-    const auto ret = m_CurSrc;
-    m_CurSrc = src;
-    return ret;
+    return std::exchange(m_CurSrc, src);
 }
 
 void C_Parser::shift(T_LexID token, C_LexInfo &info)

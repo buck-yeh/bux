@@ -115,21 +115,17 @@ void C_ScannerImpl<T_Input,T_State,T_Char,C_Traits>::add(unsigned col, T_Char c)
         const T_LexID idTop = C_Traits::id(m_ReadCh.back());
         if (m_stateRecs && idTop < MIN_TOKEN_ID)
         {
+            constexpr auto NO_STATE = std::numeric_limits<T_State>::max();
             const auto gotos = m_stateRecs[m_CurState].m_goto;
-            T_State nextState;
-            bool found = false;
+            auto nextState = NO_STATE;
             for (int i = m_gotoN[m_CurState]; i > 0;)
-            {
-                const auto pt = gotos[--i];
-                if (pt.m_inputLB <= idTop)
+                if (const auto pt = gotos[--i]; pt.m_inputLB <= idTop)
                 {
                     nextState = pt.m_nextState;
-                    if (std::numeric_limits<T_State>::max() != nextState)
-                        found = true;
                     break;
                 }
-            }
-            if (found)
+
+            if (nextState != NO_STATE)
                 // Transition found
             {
                 m_CurState = nextState;

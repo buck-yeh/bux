@@ -52,14 +52,23 @@ struct C_LexTraits<C_LexUTF32>
 {
     static void appendUTF8(std::string &u8, C_LexUTF32 src)
     {
-        u8 += to_utf8(src.m_U32);
+        if (src.m_U32 < 0x80)
+            // ASCII is by far the most common and needs no conversion
+            u8 += char(src.m_U32);
+        else
+            u8 += to_utf8(src.m_U32);
     }
     static unsigned columnsInDisplay(C_LexUTF32 ch) noexcept
     {
 #ifdef _WIN32
         return __isascii(int(ch.m_U32)) ?1U :2U;
 #else
-        return (unsigned)wcwidth(wchar_t(ch.m_U32));
+        if (ch.m_U32 < 0x20 || 0x7f <= ch.m_U32)
+            // Beyond printable ASCII, which is always 1 column wide
+            if (const auto width = wcwidth(wchar_t(ch.m_U32)); width >= 0)
+                return unsigned(width);
+
+        return 1U; // Also for what wcwidth() rejects with -1 (not printable in the current locale), lest the column go backwards
 #endif
     }
     static constexpr auto id(C_LexUTF32 ch) noexcept

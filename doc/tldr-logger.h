@@ -187,6 +187,8 @@ including it &mdash; ideally on the compiler command line, so all translation un
   #define LOGGER_USE_LOCAL_TIME_ false                                            // system clock
   #define LOGGER_USE_LOCAL_TIME_ nullptr                                          // ditto
   ~~~
+  Only `true` and `false` are valid everywhere. The time zone pointers, `nullptr` included,
+  compile only if `LOCALZONE_IS_TIMEZONE` is 1, ie. the standard library provides time zones.
 
 \section tldr_logger_gotchas Gotchas
 

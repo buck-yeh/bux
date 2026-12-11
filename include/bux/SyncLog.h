@@ -5,6 +5,7 @@
 #include <concepts>     // std::convertible_to<>, std::derived_from<>
 #include <mutex>        // std::recursive_mutex
 #include <ostream>      // std::ostream
+#include <utility>      // std::exchange()
 
 namespace bux {
 
@@ -21,6 +22,7 @@ public:
             ///< Return non-null pointer if logging is permitted for the given log level \em ll
     virtual void unlockLog(bool flush = true) = 0;
             ///< If the previous call to lockLog() returned null, the behavior is undefined.
+            ///< The log must end up unlocked even if this throws, eg. on flush failure.
 
     const T_LocalZone tz;
 
@@ -41,6 +43,7 @@ struct I_ReenterableLog /// Thread-unsafe implementation is preferred for perfor
             ///< Return non-null pointer if logging is permitted to log level \em ll
     virtual void unuseLog(bool flush) = 0;
             ///< If the previous call to lockLog() returned null, the behavior is undefined.
+            ///< The log must end up unused even if this throws, eg. on flush failure.
 };
 
 template<class C_SinkRefHolder> requires requires (C_SinkRefHolder holder)
@@ -60,12 +63,7 @@ public:
     explicit C_ReenterableLogger(T &ref, E_LogLevel max_ll = LL_VERBOSE): m_refHolder(ref), m_maxLevel(max_ll)
     {
     }
-    auto setLogLevel(E_LogLevel level)
-    {
-        auto ret = m_maxLevel;
-        m_maxLevel = level;
-        return ret;
-    }
+    auto setLogLevel(E_LogLevel level) { return std::exchange(m_maxLevel, level); }
     auto lockedCount() const { return m_lockCount; }
 
     // Implement I_ReenterableLog
@@ -85,7 +83,15 @@ public:
     void unuseLog(bool flush) override
     {
         if (flush)
-            m_refHolder.stream()->flush();
+            try
+            {
+                m_refHolder.stream()->flush();
+            }
+            catch (...)
+            {
+                C_ReenterableLogger::unuseLog(false);   // Balance useLog() even though the flush failed
+                throw;
+            }
 
         if (!--m_lockCount) [[likely]]
             m_refHolder.reset();
@@ -212,8 +218,17 @@ public:
     C_UseLog(I_SyncLog &obj, E_LogLevel level): m_obj(obj), m_locked(obj.lockLog(level)) {}
     ~C_UseLog()
     {
-        if (m_locked)
+        if (!m_locked)
+            return;
+
+        try
+        {
             m_obj.unlockLog();
+        }
+        catch (...)
+        {
+            // An escaping exception, eg. on flush failure, would std::terminate(). The log is unlocked anyway.
+        }
     }
     operator bool() const       { return m_locked != nullptr; }
     auto &operator*() const     { return *m_locked; }

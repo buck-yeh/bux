@@ -1,4 +1,5 @@
 #include "SyncLog.h"
+#include <mutex>        // std::lock_guard<>, std::unique_lock<>, std::adopt_lock
 #include <ostream>      // std::ostream
 
 namespace bux {
@@ -12,12 +13,12 @@ std::ostream *C_SyncLogger::lockLog()
     Lock the logger without log level, for prefix-less log lines
 */
 {
-    m_lock.lock();
-    if (const auto ret = m_impl.useLog()) [[likely]]
-        return ret;
+    std::unique_lock lock{m_lock};
+    const auto ret = m_impl.useLog();
+    if (ret) [[likely]]
+        (void)lock.release(); // Stay locked until unlockLog()
 
-    m_lock.unlock();
-    return nullptr;
+    return ret;
 }
 
 std::ostream *C_SyncLogger::lockLog(E_LogLevel ll)
@@ -27,12 +28,12 @@ std::ostream *C_SyncLogger::lockLog(E_LogLevel ll)
     Lock the logger with log level, for prefixed log lines
 */
 {
-    m_lock.lock();
-    if (const auto ret = m_impl.useLog(ll)) [[likely]]
-        return ret;
+    std::unique_lock lock{m_lock};
+    const auto ret = m_impl.useLog(ll);
+    if (ret) [[likely]]
+        (void)lock.release(); // Stay locked until unlockLog()
 
-    m_lock.unlock();
-    return nullptr;
+    return ret;
 }
 
 void C_SyncLogger::unlockLog(bool flush)
@@ -41,8 +42,8 @@ void C_SyncLogger::unlockLog(bool flush)
     Unlock the logger, with or without log level.
 */
 {
+    std::lock_guard _{m_lock, std::adopt_lock};
     m_impl.unuseLog(flush);
-    m_lock.unlock();
 }
 
 } // namespace bux

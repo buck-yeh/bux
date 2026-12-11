@@ -1,13 +1,13 @@
 #pragma once
 
 #include "LexBase.h"    // bux::T_LexID, bux::C_LexInfoT<>, ...
-#include "LogLevel.h"   // bux::E_LogLevel
-#include <algorithm>    // std::lower_bound()
+#include "LogLevel.h"   // bux::E_LogLevel, bux::g_logLevelNames[]
+#include <algorithm>    // std::ranges::lower_bound()
 #include <array>        // std::array<>
 #include <functional>   // std::function<>
 #include <limits>       // std::numeric_limits<>
 #include <string_view>  // std::string_view
-#include <type_traits>  // std::is_const<>, std::is_pointer<>, std::add_const_t<>
+#include <type_traits>  // std::conditional_t<>, std::is_const_v<>, std::add_const_t<>
 
 namespace bux {
 
@@ -54,21 +54,8 @@ union U_K2V
     constexpr U_K2V(int (*conv)(T_Key)): m_conv(conv) {}
 };
 
-template<class T, bool>
-struct T_CoConst_;
 template<class T_Data, class T_Dep>
-using T_CoConst = typename T_CoConst_<T_Data,std::is_const<T_Dep>::value>::type;
-
-template<class T>
-struct T_CoConst_<T,true>
-{
-    using type = std::add_const_t<T>;
-};
-template<class T>
-struct T_CoConst_<T,false>
-{
-    using type = T;
-};
+using T_CoConst = std::conditional_t<std::is_const_v<T_Dep>, std::add_const_t<T_Data>, T_Data>;
 
 class C_ParserLogCount
 {
@@ -81,7 +68,7 @@ public:
 protected:
 
     // Data
-    std::array<unsigned,LL_VERBOSE+1>  m_count{}; // Presumably LL_VERBOSE is the highest log level
+    std::array<unsigned,std::size(g_logLevelNames)> m_count{};
 
     // Virtuals
     virtual std::string toStr(const C_SourcePos &pos) const;
@@ -105,6 +92,11 @@ private:
 };
 
 //
+//      Externs
+//
+std::string defaultTokenName(T_LexID token);
+
+//
 //      Function Templates
 //
 template<class T_Key, class T_Value, class T_ValueOrSize, class T_Traits>
@@ -117,11 +109,8 @@ T_Value index2value(U_K2V<T_Key,T_Value> k2v, T_ValueOrSize valOrSz, T_LexID key
     if (valOrSz < 0)
         // (-valOrSz) is size of index array
     {
-        auto end   = k2v.m_table - valOrSz;
-        auto found = std::lower_bound(k2v.m_table, end, key,
-            [](C_KVPair<T_Key,T_Value> a, T_LexID b)->bool {
-                return a.m_key < b;
-            });
+        const auto end   = k2v.m_table - valOrSz;
+        const auto found = std::ranges::lower_bound(k2v.m_table, end, key, {}, &C_KVPair<T_Key,T_Value>::m_key);
         if (found != end && found->m_key == key)
             return found->m_value;
     }

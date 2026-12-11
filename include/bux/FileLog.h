@@ -6,6 +6,7 @@
 #include <fstream>      // std::ofstream
 #include <stdexcept>    // std::runtime_error
 #include <string>       // std::string
+#include <utility>      // std::move()
 #include <vector>       // std::vector<>
 
 namespace bux {
@@ -38,15 +39,16 @@ public:
             std::end(fallbackPaths);
         }
     {
-        m_PathFmts.clear();
+        std::vector<std::string> path_fmts; // Keep m_PathFmts intact on throw
         for (auto &i: fallbackPaths)
         {
             const std::string _path = i;
             if (_path.empty())
                 throw std::runtime_error{"Null path format"};
 
-            m_PathFmts.emplace_back(std::filesystem::absolute(_path).string());
+            path_fmts.emplace_back(std::filesystem::absolute(_path).string());
         }
+        m_PathFmts = std::move(path_fmts);
         m_FileSizeLimit = fsize_in_bytes;
         m_CurPathFmt = 0;
         return *this;

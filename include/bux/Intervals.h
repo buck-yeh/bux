@@ -1,11 +1,12 @@
 #pragma once
 
+#include <algorithm>    // std::max(), std::ranges::merge()
 #include <concepts>     // std::integral<>
-#include <iterator>     // std::input_iterator<>
+#include <iterator>     // std::input_iterator<>, std::iter_reference_t<>, std::back_inserter()
 #include <limits>       // std::numeric_limits<>
 #include <ostream>      // std::basic_ostream<>
 #include <stdexcept>    // std::runtime_error
-#include <utility>      // std::cmp_less_equal()
+#include <utility>      // std::pair<>, std::swap()
 #include <vector>       // std::vector<>
 
 namespace bux {
@@ -26,39 +27,37 @@ public:
     typedef typename std::vector<value_type>::const_iterator const_iterator;
 
     // Ctors
-    C_Intervals() {}
-    C_Intervals(const C_Intervals &other): m_Intervals(other.m_Intervals) {}
-    C_Intervals(C_Intervals &&other) { swap(other); }
+    C_Intervals() = default;
     C_Intervals(T id);
     C_Intervals(value_type i);
     C_Intervals(T start, T end): C_Intervals(value_type(start, end)) {}
-    template<std::input_iterator I>
-    C_Intervals(I start, I end) requires std::same_as<char, std::remove_cvref_t<decltype(*start)>>
+    template<std::input_iterator I, class T_Elem = std::remove_cvref_t<std::iter_reference_t<I>>>
+    C_Intervals(I start, I end) requires std::same_as<char, T_Elem>
     {
         while (start != end)
             operator|=(T(*start++)); // The cast can be an undefined behavior but I don't care for now.
     }
-    template<std::input_iterator I>
+    template<std::input_iterator I, class T_Elem = std::remove_cvref_t<std::iter_reference_t<I>>>
     C_Intervals(I start, I end) requires
-        std::same_as<value_type, std::remove_cvref_t<decltype(*start)>> ||
-        (
-            !std::same_as<char,std::remove_cvref_t<decltype(*start)>> &&
-            std::integral<std::remove_cvref_t<decltype(*start)>> &&
-            std::cmp_less_equal(std::numeric_limits<T>::min(), std::numeric_limits<std::remove_cvref_t<decltype(*start)>>::min()) &&
-            std::cmp_less_equal(std::numeric_limits<std::remove_cvref_t<decltype(*start)>>::max(), std::numeric_limits<T>::max())
+        std::same_as<value_type, T_Elem> ||
+        (   // Every T_Elem value fits in T. std::in_range() can't tell for bool & character types.
+            IntervalPt<T_Elem> &&
+            std::numeric_limits<T_Elem>::digits <= std::numeric_limits<T>::digits &&
+            (std::numeric_limits<T>::is_signed || !std::numeric_limits<T_Elem>::is_signed)
         )
     {
         while (start != end)
-            operator|=(*start++);
+            if constexpr (IntervalPt<T_Elem>)
+                operator|=(T(*start++));    // Explicitly, as some compilers frown on mixing character types
+            else
+                operator|=(*start++);
     }
 
     // Nonvirtuals - Assignments
-    void operator=(const C_Intervals &other)   { m_Intervals =other.m_Intervals; }
-    void operator=(C_Intervals &&other)        { swap(other); }
     void operator|=(const C_Intervals &other);
     void operator&=(const C_Intervals &other);
     void operator-=(const C_Intervals &other);
-    bool operator==(const C_Intervals &other) const { return m_Intervals == other.m_Intervals; }
+    bool operator==(const C_Intervals &other) const = default;
 
     // Nonvirtuals - Immutables
     const_iterator begin() const    { return m_Intervals.begin(); }
@@ -108,7 +107,7 @@ template<IntervalPt T>
 C_Intervals<T>::C_Intervals(value_type i)
 {
     if (i.first > i.second)
-        throw std::runtime_error{'('+std::to_string(i.first)+','+std::to_string(i.second)};
+        throw std::runtime_error{'('+std::to_string(i.first)+','+std::to_string(i.second)+')'};
 
     m_Intervals.emplace_back(i);
 }
@@ -116,78 +115,16 @@ C_Intervals<T>::C_Intervals(value_type i)
 template<IntervalPt T>
 void C_Intervals<T>::operator|=(const C_Intervals<T> &other)
 {
-    decltype(m_Intervals) dst;
-    const_iterator
-         ia =other.m_Intervals.begin(), ea =other.m_Intervals.end(),
-         ib =m_Intervals.begin(), eb =m_Intervals.end();
-
-    value_type temp;
-    bool tempInUse =false;
-    while (ia != ea && ib != eb)
-    {
-        if (ia->first > ib->first)
-        {
-            std::swap(ia, ib);
-            std::swap(ea, eb);
-        }
-        // ia->first <= ib->first for sure
-        if (ia->second >= ib->second)
-            // (*ib) devoured
-            ++ib;
-        else if (ia->second < ib->first && ia->second +1 < ib->first)
-            // (*ia) and (*ib) disjointed
-        {
-            if (!tempInUse)
-                dst.emplace_back(*ia);
-            else
-                // Pending is over
-            {
-                if (temp.second +1 >= ia->first)
-                {
-                    temp.second = ia->second;
-                    dst.emplace_back(temp);
-                }
-                else
-                {
-                    dst.emplace_back(temp);
-                    dst.emplace_back(*ia);
-                }
-                tempInUse =false;
-            }
-            ++ia;
-        }
+    decltype(m_Intervals) merged, dst;
+    merged.reserve(m_Intervals.size() + other.m_Intervals.size());
+    std::ranges::merge(m_Intervals, other.m_Intervals, std::back_inserter(merged));
+    for (const auto &i: merged)
+        if (!dst.empty() && (dst.back().second >= i.first || T(dst.back().second + 1) == i.first))
+            // Overlapped or adjacent
+            dst.back().second = std::max(dst.back().second, i.second);
         else
-            // Pending interval
-        {
-            if (!tempInUse)
-            {
-                temp.first = ia->first;
-                tempInUse =true;
-            }
-            temp.second = ib->second;
-            ++ia;
-            ++ib;
-        }
-    }
+            dst.emplace_back(i);
 
-    if (ib != eb)
-    {
-        ia =ib;
-        ea =eb;
-    }
-    if (tempInUse)
-    {
-        while (ia != ea)
-        {
-            if (temp.second < ia->first && temp.second +1 < ia->first)
-                break;
-
-            temp.second = ia->second;
-            ++ia;
-        }
-        dst.emplace_back(temp);
-    }
-    dst.insert(dst.end(), ia, ea);
     dst.swap(m_Intervals);
 }
 
@@ -275,28 +212,23 @@ void C_Intervals<T>::operator-=(const C_Intervals<T> &other)
 template<IntervalPt T>
 void C_Intervals<T>::complement()
 {
-    if (m_Intervals.empty())
-    {
-        m_Intervals.emplace_back(std::numeric_limits<T>::min(), std::numeric_limits<T>::max());
-        return;
-    }
+    using C_Limits = std::numeric_limits<T>;
     decltype(m_Intervals) dst;
-    value_type t;
-    t.first = std::numeric_limits<T>::min();
+    auto lb = C_Limits::min();  // Lower bound of the next gap
     for (const auto &i: m_Intervals)
     {
-        if (i.first > std::numeric_limits<T>::min())
+        if (lb < i.first)
+            dst.emplace_back(lb, T(i.first - 1));
+
+        if (i.second == C_Limits::max())
+            // No gap follows
         {
-            t.second = i.first -1;
-            dst.emplace_back(t);
+            dst.swap(m_Intervals);
+            return;
         }
-        t.first = i.second +1;
+        lb = T(i.second + 1);
     }
-    if (t.first < std::numeric_limits<T>::max())
-    {
-        t.second = std::numeric_limits<T>::max();
-        dst.emplace_back(t);
-    }
+    dst.emplace_back(lb, C_Limits::max());
     dst.swap(m_Intervals);
 }
 

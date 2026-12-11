@@ -3,6 +3,7 @@
 #include <iterator>     // std::istreambuf_iterator
 #include <istream>      // std::istream
 #include <ostream>      // std::ostream
+#include <utility>      // std::move()
 
 namespace bux {
 
@@ -20,8 +21,9 @@ std::tuple<std::string,size_t,bool> load_hashed_str(std::istream &in)
 {
     size_t last_hash;
     in.read(reinterpret_cast<char*>(&last_hash), sizeof last_hash);
-    const std::string src{std::istreambuf_iterator<char>{in}, {}};
-    return {src, last_hash, std::hash<std::string>{}(src) == last_hash};
+    std::string src{std::istreambuf_iterator<char>{in}, {}};
+    const auto hash_matched = std::hash<std::string>{}(src) == last_hash;
+    return {std::move(src), last_hash, hash_matched};
 }
 
 size_t save_hashed_str(std::ostream &out, const std::string &s)

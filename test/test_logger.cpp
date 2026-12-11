@@ -4,9 +4,15 @@
 
     Initially a push then a proof to testability of global logger
 */
+#include <bux/FileLog.h>    // bux::C_PathFmtLogSnap
 #include <bux/Logger.h>     // LOG(), LOG_RAW(), ...
-#include <random>           // std::mt19937
 #include <catch2/catch_test_macros.hpp>
+#include <filesystem>       // std::filesystem::temp_directory_path(), std::filesystem::remove_all()
+#include <fstream>          // std::ifstream
+#include <ostream>          // std::ostream
+#include <streambuf>        // std::streambuf
+#include <string>           // std::string, std::getline()
+#include <thread>           // std::thread
 
 namespace {
 
@@ -40,7 +46,6 @@ public:
 
         return ret;
     }
-    //void unlockLog(bool flush) override;
 
 private:
 
@@ -49,10 +54,16 @@ private:
     int                         m_macCount{};
 };
 
-//
-//      In-Module Globals
-//
-thread_local std::mt19937 g_rng{std::random_device{"/dev/urandom"}()};
+class C_UnsyncableBuf: public std::streambuf
+/*! Take in everything but fail every flush
+*/
+{
+protected:
+
+    // Re-work std::streambuf
+    int_type overflow(int_type c) override { return traits_type::not_eof(c); }
+    int sync() override { return -1; }
+};
 
 //
 //      In-Module Functions
@@ -119,4 +130,60 @@ TEST_CASE_METHOD(C_Fixture, "Scenario: Reentered Logs", "[S]")
     LOG_RAW("Outer: Inner Return = {}", inner_return());
     REQUIRE(ignore_prelog() == "Inner 2nd Log\nInner Log 20\nOuter: Inner Return = 10\n");
     REQUIRE(bux::user::g_log->entryDepth() == 3);
+}
+
+TEST_CASE("Scenario: Binary mode set after the log file is opened", "[S]")
+{
+    const auto dir = std::filesystem::temp_directory_path() / "bux_test_logger";
+    const auto path = dir / "binary_mode.log";
+    std::filesystem::remove(path);
+    {
+        bux::C_PathFmtLogSnap snap;
+        snap.configPath(path.string());
+        auto out = snap.snap();
+        REQUIRE(out);
+        *out <<"text\n";
+        out = snap.setBinaryMode(true).snap();  // Most likely within the same second as the first snap()
+        REQUIRE(out);
+        *out <<"binary\n";
+        CHECK(out->good());
+    }
+    std::string content;
+    std::getline(std::ifstream{path}, content, '\0');
+    CHECK(content == "text\nbinary\n");
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("Exception: Failed flush on unlock", "[E]")
+{
+    C_UnsyncableBuf buf;
+    std::ostream out{&buf};
+    out.exceptions(std::ios_base::badbit);
+    bux::C_ReenterableOstream logger{out};
+    bux::C_SyncLogger sync_logger{logger};
+    {
+        bux::C_UseLog u{sync_logger};
+        REQUIRE(u);
+        *u <<"Never flushed\n";
+    }   // Would have terminated the program
+    CHECK(out.bad());
+    CHECK(logger.lockedCount() == 0);
+
+    std::thread{[&]{ bux::C_UseLog u{sync_logger}; }}.join();   // Would have blocked forever if still locked
+    CHECK(logger.lockedCount() == 0);
+}
+
+TEST_CASE("Exception: Sink broken before leaving scope", "[E]")
+{
+    C_UnsyncableBuf buf;
+    std::ostream out{&buf};
+    bux::C_ReenterableOstream logger{out};
+    bux::user::g_log = std::make_unique<C_GizmoLogger>(logger);
+    {
+        SCOPELOG("Scope");
+        // Already bad for the failed flush on entering the scope, out throws at every use from now on
+        CHECK_THROWS(out.exceptions(std::ios_base::badbit));
+    }   // Would have terminated the program
+    CHECK(logger.lockedCount() == 0);
+    bux::user::g_log.reset();   // Prior to what it refers to
 }

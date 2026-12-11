@@ -1,5 +1,6 @@
 #include "FileLog.h"
 #include <format>     // std::vformat()
+#include <span>       // std::span<>
 
 namespace fs = std::filesystem;
 
@@ -20,14 +21,7 @@ C_PathFmtLogSnap &C_PathFmtLogSnap::configPath(const std::string &_pathFmt)
     Each formatted path is the target file for the moment when something is to be logged on demand.
 */
 {
-    if (_pathFmt.empty())
-        throw std::runtime_error{"Null path format"};
-
-    m_PathFmts.clear();
-    m_PathFmts.emplace_back(fs::absolute(_pathFmt).string());
-    m_FileSizeLimit =
-    m_CurPathFmt    = 0;
-    return *this;
+    return configPath(0, std::span{&_pathFmt, 1});
 }
 
 C_PathFmtLogSnap &C_PathFmtLogSnap::enableAutoMkDir(bool yes)
@@ -44,13 +38,20 @@ C_PathFmtLogSnap &C_PathFmtLogSnap::enableAutoMkDir(bool yes)
 C_PathFmtLogSnap &C_PathFmtLogSnap::setBinaryMode(bool enabled)
 /*! \param [in] enabled Whether or not to open log files in binary mode. The default is _false_.
     \return `*this`
+
+    An already opened log file is closed, to be reopened in the new mode and appended by the next snap().
 */
 {
     m_OpenMode = std::ios_base::out;
     if (enabled)
         m_OpenMode |= std::ios_base::binary;
 
-    m_CurrPath.clear(); // trigger reopen
+    // Back to the never-opened state, or snap() would neither reopen nor even return the stream within the same second
+    if (m_Out.is_open())
+        m_Out.close();
+
+    m_CurrPath.clear();
+    m_OldTime = {};
     return *this;
 }
 
@@ -61,12 +62,7 @@ std::ostream *C_PathFmtLogSnap::snap()
         std::string_view pathFmt = m_PathFmts.at(indFmt);
         if (m_tz)
         {
-#if LOCALZONE_IS_TIMEZONE
-            auto ltm = m_tz->to_local(t);
-#else
-            auto sys_t = std::chrono::system_clock::to_time_t(t);
-            std::chrono::local_time<std::chrono::seconds> ltm(t.time_since_epoch() + std::chrono::seconds(localtime(&sys_t)->tm_gmtoff));
-#endif
+            const auto ltm = toLocalTime(m_tz, t);
             return std::vformat(pathFmt, make_format_args(ltm));
         }
         return std::vformat(pathFmt, make_format_args(t));
@@ -128,7 +124,7 @@ OpenNewFile:
         if (!m_Out.is_open())
             throw std::runtime_error{nextPath};
 
-        m_CurrPath = nextPath;
+        m_CurrPath = std::move(nextPath);
     }
     else if (
         m_FileSizeLimit &&

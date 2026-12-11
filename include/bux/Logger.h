@@ -51,8 +51,8 @@ C_EntryLog::C_EntryLog(std::string_view scopeName, T_Fmt &&fmtStr, T_Args&&...ar
     if (C_UseLog u{logger()})
     {
         m_Id = getId();
-        const auto fmtfmt = std::format("@{}@{}({}) {{{{\n", *m_Id, scopeName, fmtStr);
-        stamp(u,LL_VERBOSE) << std::vformat(fmtfmt, std::make_format_args(args...));
+        const auto params = std::vformat(fmtStr, std::make_format_args(args...));
+        stamp(u,LL_VERBOSE) <<std::format("@{}@{}({}) {{\n", *m_Id, scopeName, params);
     }
     deeper();
 }
@@ -95,6 +95,10 @@ I_SyncLog &logger();    // provided by user of LOG(), FUNLOG(), SCOPELOG()
         #define LOGGER_USE_LOCAL_TIME_ false
         #define LOGGER_USE_LOCAL_TIME_ nullptr
         ~~~
+
+    Only \c true and \c false are valid everywhere. The time zone pointers, \c nullptr included, compile only if
+    \c LOCALZONE_IS_TIMEZONE is 1, ie. the standard library provides time zones and bux::T_LocalZone is such a pointer
+    instead of \c bool.
 */
 #endif
 
@@ -102,10 +106,6 @@ I_SyncLog &logger();    // provided by user of LOG(), FUNLOG(), SCOPELOG()
     static C_ReenterableOstream ro_{out, ##__VA_ARGS__}; \
     static C_SyncLogger l_{ro_, LOGGER_USE_LOCAL_TIME_}; \
     DEF_LOGGER_TAIL_(l_)
-
-// #include <iotream> before using either of these but never both
-#define DEF_LOGGER_COUT(...) DEF_LOGGER_OSTREAM(std::cout, ##__VA_ARGS__)
-#define DEF_LOGGER_CERR(...) DEF_LOGGER_OSTREAM(std::cerr, ##__VA_ARGS__)
 
 // #include <fstream> before using this
 #define DEF_LOGGER_FILE(path, ...) \
@@ -171,12 +171,12 @@ I_SyncLog &logger();    // provided by user of LOG(), FUNLOG(), SCOPELOG()
 #define SCOPELOGX8(scope, x1, x2, x3, x4, x5, x6, x7, x8) SCOPELOGX(scope, "{}, {}, {}, {}, {}, {}, {}, {}", x1, x2, x3, x4, x5, x6, x7, x8)
 #define SCOPELOGX9(scope, x1, x2, x3, x4, x5, x6, x7, x8, x9) SCOPELOGX(scope, "{}, {}, {}, {}, {}, {}, {}, {}, {}", x1, x2, x3, x4, x5, x6, x7, x8, x9)
 
-#define FUNLOGX1(x) FUNLOGX("{}", x)
-#define FUNLOGX2(x1, x2) FUNLOGX("{}, {}", x1, x2)
-#define FUNLOGX3(x1, x2, x3) FUNLOGX("{}, {}, {}", x1, x2, x3)
-#define FUNLOGX4(x1, x2, x3, x4) FUNLOGX("{}, {}, {}, {}", x1, x2, x3, x4)
-#define FUNLOGX5(x1, x2, x3, x4, x5) FUNLOGX("{}, {}, {}, {}, {}", x1, x2, x3, x4, x5)
-#define FUNLOGX6(x1, x2, x3, x4, x5, x6) FUNLOGX("{}, {}, {}, {}, {}, {}", x1, x2, x3, x4, x5, x6)
-#define FUNLOGX7(x1, x2, x3, x4, x5, x6, x7) FUNLOGX("{}, {}, {}, {}, {}, {}, {}", x1, x2, x3, x4, x5, x6, x7)
-#define FUNLOGX8(x1, x2, x3, x4, x5, x6, x7, x8) FUNLOGX("{}, {}, {}, {}, {}, {}, {}, {}", x1, x2, x3, x4, x5, x6, x7, x8)
-#define FUNLOGX9(x1, x2, x3, x4, x5, x6, x7, x8, x9) FUNLOGX("{}, {}, {}, {}, {}, {}, {}, {}, {}", x1, x2, x3, x4, x5, x6, x7, x8, x9)
+#define FUNLOGX1(x) SCOPELOGX1(CUR_FUNC_, x)
+#define FUNLOGX2(x1, x2) SCOPELOGX2(CUR_FUNC_, x1, x2)
+#define FUNLOGX3(x1, x2, x3) SCOPELOGX3(CUR_FUNC_, x1, x2, x3)
+#define FUNLOGX4(x1, x2, x3, x4) SCOPELOGX4(CUR_FUNC_, x1, x2, x3, x4)
+#define FUNLOGX5(x1, x2, x3, x4, x5) SCOPELOGX5(CUR_FUNC_, x1, x2, x3, x4, x5)
+#define FUNLOGX6(x1, x2, x3, x4, x5, x6) SCOPELOGX6(CUR_FUNC_, x1, x2, x3, x4, x5, x6)
+#define FUNLOGX7(x1, x2, x3, x4, x5, x6, x7) SCOPELOGX7(CUR_FUNC_, x1, x2, x3, x4, x5, x6, x7)
+#define FUNLOGX8(x1, x2, x3, x4, x5, x6, x7, x8) SCOPELOGX8(CUR_FUNC_, x1, x2, x3, x4, x5, x6, x7, x8)
+#define FUNLOGX9(x1, x2, x3, x4, x5, x6, x7, x8, x9) SCOPELOGX9(CUR_FUNC_, x1, x2, x3, x4, x5, x6, x7, x8, x9)

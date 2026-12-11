@@ -23,8 +23,8 @@ add_library(bux STATIC
         ${USE_TOCHARS_CPP}
         ${XCONSOLE_CPP}
         )
-target_include_directories(bux PRIVATE ../include/bux)
-target_compile_features(bux PRIVATE cxx_std_23)
+target_include_directories(bux PRIVATE ../include/bux PUBLIC ../include)
+target_compile_features(bux PUBLIC cxx_std_23)
 if(${CMAKE_SYSTEM_NAME} STREQUAL "Android")
 target_compile_options(bux PUBLIC -fPIC)
 endif()

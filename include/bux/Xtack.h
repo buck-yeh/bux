@@ -1,6 +1,6 @@
 #pragma once
 
-#include <iterator> // std::iterator_traits<>, std::distance()
+#include <iterator> // std::distance()
 #include <ostream>  // std::basic_ostream<>
 #include <string>   // std::char_traits<>
 
@@ -36,11 +36,7 @@ public:
         { return m_RawSpace[i]; }
     auto &operator=(const C_StackBase &other)
         { assign(other.begin(), other.end()); return *this; }
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
     template<class T_Iter> void assign(T_Iter beg, T_Iter end)
-#else
-    void assign(const T *beg, const T *end)
-#endif
         { clear(); push(beg, end); }
     auto begin() const noexcept
         { return m_RawSpace; }
@@ -60,11 +56,7 @@ public:
         //
     auto &push()
         { return *new(pushRaw()) T; }
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
     template<class T_Iter> void push(T_Iter beg, T_Iter end);
-#else
-    void push(const T *beg, const T *end);
-#endif
     auto size() const noexcept
         { return m_ArrSize; }
     auto &top()
@@ -103,33 +95,13 @@ public:
         {}
     C_Stack(const C_Stack &other): C_Super(other.copyMinAlloc())
         { push(other.begin(), other.end()); }
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
     template<class T_Iter> C_Stack(T_Iter beg, T_Iter end): C_Super(1)
-#else
-    C_Stack(const T *beg, const T *end): C_Super(1)
-#endif
         { push(beg, end); }
     C_Stack &operator=(const C_Stack &other)
         { this->assign(other.begin(), other.end()); return *this; }
-    auto &push()
-        { return C_Super::push(); }
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
+    using C_Super::push;
     template<class T_Elem> auto &push(const T_Elem &t)
-#else
-    auto &push(const T &t)
-#endif
         { return *new(C_Super::pushRaw()) T(t); }
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
-    template<class T_Iter> void push(T_Iter beg, T_Iter end)
-#else
-    void push(const T *beg, const T *end)
-#endif
-        { C_Super::push(beg, end); }
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
-#else
-    void push(const T *beg, size_t n)
-        { C_Super::push(beg, beg+n); }
-#endif
 };
 
 /*! \brief
@@ -148,28 +120,15 @@ public:
         {}
     explicit C_ResourceStack(C_ResourceStack &other): C_Super(other.copyMinAlloc())
         { push(other.begin(), other.end()); }
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
     template<class T_Iter> C_ResourceStack(T_Iter beg, T_Iter end): C_Super(1)
-#else
-    C_ResourceStack(const T *beg, const T *end): C_Super(1)
-#endif
         { push(beg, end); }
     auto &operator=(C_ResourceStack &other)
-        { assign(other.begin(), other.end()); return *this; }
+        { this->assign(other.begin(), other.end()); return *this; }
+    using C_Super::push;
     auto &push()
         { T t; return push(t); }
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
     template<class T_Elem> auto &push(T_Elem &t)
-#else
-    auto &push(T &t)
-#endif
         { return *new(C_Super::pushRaw()) T(t); }
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
-    template<class T_Iter> void push(T_Iter beg, T_Iter end)
-#else
-    void push(const T *beg, const T *end)
-#endif
-        { C_Super::push(beg, end); }
 };
 
 /*! \brief
@@ -197,17 +156,9 @@ public:
         { return m_RawSpace[i]; }
     auto &operator[](size_type i) const
         { return m_RawSpace[i]; }
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
     template<class T_Elem> void assign(const T_Elem *p, size_t n)
-#else
-    void assign(const T *p, size_t n)
-#endif
         { clear(); push(p, n); }
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
     template<class T_Iter> void assign(T_Iter beg, T_Iter end)
-#else
-    void assign(const T *beg, const T *end)
-#endif
         { clear(); push(beg, end); }
     auto begin() const noexcept
         { return m_RawSpace; }
@@ -225,25 +176,12 @@ public:
         //
     auto &push()
         { return *new(pushRaw(1)) T; }
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
     template<class T_Elem> auto &push(const T_Elem &t)
-#else
-    auto &push(const T &t)
-#endif
         { return *new(pushRaw(1)) T(t); }
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
     template<class T_Iter> void push(T_Iter p, size_t n);
-#else
-    void push(const T *p, size_t n);
-#endif
         //
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
     template<class T_Iter> void push(T_Iter beg, T_Iter end)
-        { pushByTraits(beg, end, typename std::iterator_traits<T_Iter>::iterator_category()); }
-#else
-    void push(const T *beg, const T *end)
-        { push(beg, end-beg); }
-#endif
+        { push(beg, size_t(std::distance(beg, end))); }
     auto size() const noexcept
         { return m_ArrSize; }
     auto &top() const noexcept
@@ -259,14 +197,6 @@ private:
     size_t                  m_ArrLimit;     ///< counted in type T
 
     // Nonvirtuals
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
-    template<class T_Iter> inline void pushByTraits(T_Iter beg, T_Iter end,
-        const std::random_access_iterator_tag&)
-        { push(beg, end-beg); }
-    template<class T_Iter> inline void pushByTraits(T_Iter beg, T_Iter end,
-        const std::input_iterator_tag&)
-        { push(beg, std::distance(beg,end)); }
-#endif
     T *pushRaw(size_t n);
         ///< Return start point of raw memory
 };
@@ -274,6 +204,21 @@ private:
 //
 //      Function Templates
 //
+/*! \brief Count of elements before the first value-initialized one, i.e. strlen() for any element type.
+
+    Unlike std::char_traits<T>::length(), it is also available for non-character types, e.g. pointers,
+    with every standard library.
+*/
+template<class T>
+size_t nullTerminatedLength(const T *s)
+{
+    auto end = s;
+    while (*end != T())
+        ++end;
+
+    return size_t(end - s);
+}
+
 /*! \brief Lexical comparison
 */
 template<class T>
@@ -298,12 +243,6 @@ bool operator ==(const C_Stack<T> &a, const C_Stack<T> &b) noexcept
 }
 
 template<class T>
-bool operator !=(const C_Stack<T> &a, const C_Stack<T> &b) noexcept
-{
-    return !(a == b);
-}
-
-template<class T>
 void operator +=(C_Stack<T> &a, const C_Stack<T> &b)
 {
     a.push(b.begin(), b.end());
@@ -312,7 +251,7 @@ void operator +=(C_Stack<T> &a, const C_Stack<T> &b)
 template<class T>
 void operator +=(C_Stack<T> &out, const T *s)
 {
-    out.push(s, std::char_traits<T>::length(s));
+    out.push(s, nullTerminatedLength(s));
 }
 
 template<class T>
@@ -331,7 +270,7 @@ auto &operator <<(C_Stack<T> &a, const C_Stack<T> &b)
 template<class T>
 auto &operator <<(C_Stack<T> &out, const T *s)
 {
-    out.push(s, std::char_traits<T>::length(s));
+    out.push(s, nullTerminatedLength(s));
     return out;
 }
 
@@ -391,19 +330,11 @@ template<class T>
 void C_StackBase<T>::pop(size_t n)
 {
     while (m_ArrSize > 0 && n-- > 0)
-#if __BORLANDC__ >= 0x530
-        m_RawSpace[--m_ArrSize].~T();
-#else
         m_RawSpace[--m_ArrSize].T::~T();
-#endif
 }
 
 template<class T>
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
 template<class T_Iter> void C_StackBase<T>::push(T_Iter beg, T_Iter end)
-#else
-void C_StackBase<T>::push(const T *beg, const T *end)
-#endif
 {
     while (beg != end)
     {
@@ -418,7 +349,7 @@ T *C_StackBase<T>::pushRaw()
     if (m_ArrSize >= m_ArrLimit)
     {
         const size_t limit =m_ArrLimit? m_ArrLimit *2: m_MinAlloc;
-        T *const rebuf =reinterpret_cast<T*>(new char[limit*sizeof(T[1])]);
+        T *const rebuf =reinterpret_cast<T*>(new char[limit*sizeof(T)]);
         size_t i;
         for (i =0; i < m_ArrSize; ++i)
             new(rebuf+i) T(m_RawSpace[i]);
@@ -442,11 +373,7 @@ void C_DtorFreeStack<T>::pop(size_t n)
 }
 
 template<class T>
-#if !defined(_MSC_VER) || _MSC_VER >= 1300
 template<class T_Iter> void C_DtorFreeStack<T>::push(T_Iter src, size_t n)
-#else
-void C_DtorFreeStack<T>::push(const T *src, size_t n)
-#endif
 {
     for (T *dst =pushRaw(n); n--; ++src)
         new(dst++) T(*src);
@@ -483,17 +410,17 @@ T *C_DtorFreeStack<T>::pushRaw(size_t n)
         C_Stack()                                                       \
             {}                                                          \
         C_Stack(const C_Stack &other)                                   \
-            { push(other.begin(), other.size()); }                      \
+            { this->push(other.begin(), other.size()); }                \
         template<class T_Elem> C_Stack(T_Elem const *p)                 \
-            { push(p, std::char_traits<T_Elem>::length(p)); }           \
+            { this->push(p, nullTerminatedLength(p)); }                 \
         template<class T_Elem> C_Stack(T_Elem const *p, size_t n)       \
-            { push(p, n); }                                             \
+            { this->push(p, n); }                                       \
         template<class T_Iter> C_Stack(T_Iter beg, T_Iter end)          \
-            { push(beg, end); }                                         \
+            { this->push(beg, end); }                                   \
         C_Stack &operator=(const C_Stack &other)                        \
-            { assign(other.begin(), other.size()); return *this; }      \
+            { this->assign(other.begin(), other.size()); return *this; }\
         C_Stack &operator=(X const *s)                                  \
-            { assign(s, std::char_traits<X>::length(s)); return *this; }\
+            { this->assign(s, nullTerminatedLength(s)); return *this; } \
     }; }
 
 // C++ Standard Builins

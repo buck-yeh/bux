@@ -2,14 +2,15 @@
 
 //  FA stands for Finite Automoton
 
-#include <algorithm>    // std::set_difference()
+#include <algorithm>    // std::ranges::equal(), std::ranges::find(), std::ranges::find_if()
+#include <compare>      // std::strong_ordering
 #include <concepts>     // std::convertible_to<>, std::invocable<>
-#include <iterator>     // std::inserter()
 #include <list>         // std::list<>
 #include <map>          // std::map<>
 #include <set>          // std::set<>
 #include <stdexcept>    // std::runtime_error
 #include <string>       // std::to_string()
+#include <utility>      // std::forward(), std::move(), std::pair<>
 #include <vector>       // std::vector<>
 
 namespace bux {
@@ -25,10 +26,7 @@ public:
 
     // Nonvirtuals
     C_NfaState();
-    C_NfaState(const C_NfaState &a) = default;
-    C_NfaState &operator=(const C_NfaState &a) = default;
-    auto operator<=>(const C_NfaState &a) const { return id <=> a.id; }
-    bool operator==(const C_NfaState &a) const  { return id == a.id; }
+    auto operator<=>(const C_NfaState &) const = default;
 
 private:
 
@@ -69,11 +67,7 @@ public:
 
     // Nonvirtuals
     C_NFA() = default;
-    C_NFA(const C_NFA &a);
-    C_NFA(C_NFA &&a);
     C_NFA(const T_Inputs &inputs);
-    void operator=(const C_NFA &a);
-    void operator=(C_NFA &&a);
     void operator|=(const C_NFA &a);
     void operator+=(const C_NFA &a) { (void)append(a); }
     void operator+=(const T_Inputs &inputs) { (void)append(inputs); }
@@ -89,7 +83,7 @@ private:
     struct C_FinalState: C_NfaState
     {
         // Data
-        T_Action    m_Tag;
+        T_Action    m_Tag{};
 
         // Nonvirtuals
         C_FinalState() = default;
@@ -100,7 +94,7 @@ private:
     struct C_NfaInputSet
     {
         // Data
-        T_Inputs        m_UserInputs;
+        T_Inputs        m_UserInputs{};
         bool            m_Epsilon;
 
         // Ctor
@@ -187,7 +181,7 @@ private:
     struct C_TaggedDfaClosure
     {
         C_DfaClosure        m_Closure;
-        int                 m_Tag;
+        int                 m_Tag{};
 
         C_TaggedDfaClosure()
             {}
@@ -218,40 +212,9 @@ private:
 //      Class Template Implementations
 //
 template<class T_Inputs, class T_Action, class C_Traits>
-C_NFA<T_Inputs,T_Action,C_Traits>::C_NFA(const C_NFA &a):
-    q0(a.q0), F(a.F), delta(a.delta)
-{
-}
-
-template<class T_Inputs, class T_Action, class C_Traits>
-C_NFA<T_Inputs,T_Action,C_Traits>::C_NFA(C_NFA &&a): q0(a.q0)
-{
-    F.swap(a.F);
-    delta.swap(a.delta);
-}
-
-template<class T_Inputs, class T_Action, class C_Traits>
 C_NFA<T_Inputs,T_Action,C_Traits>::C_NFA(const T_Inputs &inputs)
 {
-    C_FinalState f;
-    delta[q0][f].m_UserInputs = inputs;
-    F.emplace_back(f);
-}
-
-template<class T_Inputs, class T_Action, class C_Traits>
-void C_NFA<T_Inputs,T_Action,C_Traits>::operator=(const C_NFA &a)
-{
-    q0      = a.q0;
-    F       = a.F;
-    delta   = a.delta;
-}
-
-template<class T_Inputs, class T_Action, class C_Traits>
-void C_NFA<T_Inputs,T_Action,C_Traits>::operator=(C_NFA &&a)
-{
-    q0 = a.q0;
-    F.swap(a.F);
-    delta.swap(a.delta);
+    append(inputs);
 }
 
 template<class T_Inputs, class T_Action, class C_Traits>
@@ -329,35 +292,30 @@ const C_NFA<T_Inputs,T_Action,C_Traits> &C_NFA<T_Inputs,T_Action,C_Traits>::chec
     C_Map map;
     for (const auto &i: delta)
     {
-        if (usedStates.find(i.first) != usedStates.end())
+        if (usedStates.contains(i.first))
             map[i.first];
 
         for (const auto &j: i.second)
-            if (usedStates.find(j.first) != usedStates.end())
+            if (usedStates.contains(j.first))
                 map[j.first];
     }
     if (map.empty())
         // No conflict
         return *this;
 
-    C_Map::const_iterator found = map.find(q0);
-    replacement.q0 = found != map.end()? found->second: q0;
-
+    const auto remap = [&map](const C_NfaState &state) {
+        const auto found = map.find(state);
+        return found != map.end()? found->second: state;
+    };
+    replacement.q0 = remap(q0);
     for (const auto &i: F)
-    {
-        found = map.find(i);
-        replacement.F.emplace_back(found != map.end()? found->second: i, i.m_Tag);
-    }
+        replacement.F.emplace_back(remap(i), i.m_Tag);
 
     for (const auto &i: delta)
     {
-        found = map.find(i.first);
-        auto &t =replacement.delta[found != map.end()? found->second: i.first];
+        auto &t = replacement.delta[remap(i.first)];
         for (const auto &j: i.second)
-        {
-            found = map.find(j.first);
-            t[found != map.end()? found->second: j.first] =j.second;
-        }
+            t[remap(j.first)] = j.second;
     }
     return replacement;
 }
@@ -389,7 +347,7 @@ void C_DFA<T_Inputs,T_Action,C_Traits>::buildA2C(
 {
     for (const auto &i: Ffat)
     {
-        if (closure.find(i.first) != closure.end())
+        if (closure.contains(i.first))
             a2c[i.second].insert(i.first);
     }
 }
@@ -407,7 +365,7 @@ void C_DFA<T_Inputs,T_Action,C_Traits>::createClosure(C_NfaClosure &c, const C_S
             if (found != delta.end())
             {
                 for (const auto &j: found->second)
-                    if (j.second.m_Epsilon && c.find(j.first) == c.end())
+                    if (j.second.m_Epsilon && !c.contains(j.first))
                         add.insert(j.first);
             }
         }
@@ -424,7 +382,7 @@ auto C_DFA<T_Inputs,T_Action,C_Traits>::findDfaClosure(const C_DfaClosures &Q, i
 {
     for (auto i = Q.begin(), end = Q.end(); i != end; ++i)
     {
-        if (i->m_Closure.find(state) != i->m_Closure.end())
+        if (i->m_Closure.contains(state))
             // Found
             return i;
     }
@@ -452,11 +410,7 @@ void C_DFA<T_Inputs,T_Action,C_Traits>::minDfa(
     C_TransitionMap         &deltaMin       )
 {
     // Figure 7.7: Algorithm MinDFA
-    C_DfaClosures Qfat;
-    Qfat.emplace_back();
-    Qfat.emplace_back();
-    auto &part0 = Qfat.front().m_Closure;
-    auto &part1 = Qfat.back().m_Closure;
+    C_DfaClosure part0, part1; // final states and the others
     int tag =0;
     for (const auto &i: Ffat)
     {
@@ -469,68 +423,36 @@ void C_DFA<T_Inputs,T_Action,C_Traits>::minDfa(
     while (tag < totalFatStates)
         part1.insert(tag++);
 
-    bool changed;
-    do
+    C_DfaClosures Qfat;
+    for (const auto *part: {&part0, &part1})
+        if (!part->empty())
+            // Convergence is told by counting blocks, so a block of no state must not be counted
+            Qfat.emplace_back(*part);
+
+    for (;;)
     {
-        changed = false;
         C_DfaClosures Qmin;
         for (const auto &i: Qfat)
         {
-            auto fat = i.m_Closure;
-            while (!fat.empty())
+            // States of a block stay together only if they agree on which inputs lead into which block
+            typedef std::map<const C_DfaClosure*,T_Inputs> C_CmpMap;
+            std::vector<std::pair<C_CmpMap,C_DfaClosure*>> slims;
+            for (const auto state: i.m_Closure)
             {
-                C_DfaClosure slim;
-                auto j = fat.begin();
-                slim.insert(*j);
-                typedef std::map<const C_DfaClosure*,T_Inputs> C_CmpMap;
-                C_CmpMap cmpmap;
-                auto k = deltaFat.find(*j);
-                if (k != deltaFat.end())
+                C_CmpMap map;
+                if (const auto k = deltaFat.find(state); k != deltaFat.end())
                     for (const auto &m: k->second)
-                        cmpmap[&findDfaClosure(Qfat, m.first)->m_Closure] = m.second;
+                        C_Traits::inputUnion(map[&findDfaClosure(Qfat, m.first)->m_Closure], m.second);
 
-                while (++j != fat.end())
-                {
-                    C_CmpMap map;
-                    bool deal = true;
-                    k = deltaFat.find(*j);
-                    if (k != deltaFat.end())
-                        for (const auto &m: k->second)
-                        {
-                            const auto *t = &findDfaClosure(Qfat, m.first)->m_Closure;
-                            auto found = cmpmap.find(t);
-                            if (found != cmpmap.end() &&
-                                C_Traits::equalInput(m.second, found->second))
-                            {
-                                map[t] = m.second;
-                                continue;
-                            }
-                            deal = false;
-                            break;
-                        }
-                    if (deal)
-                    {
-                        auto i_map = map.begin();
-                        for (auto &j_cmp: cmpmap)
-                        {
-                            if (i_map == map.end() ||
-                                i_map->first != j_cmp.first ||
-                                !C_Traits::equalInput(i_map->second, j_cmp.second))
-                            {
-                                deal = false;
-                                break;
-                            }
-                            ++i_map;
-                        }
-                        if (deal && i_map == map.end())
-                            slim.insert(*j);
-                    }
-                }
-                Qmin.emplace_back(slim);
-                C_DfaClosure temp;
-                std::set_difference(fat.begin(), fat.end(),
-                    slim.begin(), slim.end(), std::inserter(temp, temp.begin()));
-                fat.swap(temp);
+                const auto same = std::ranges::find_if(slims, [&map](const auto &slim) {
+                    return std::ranges::equal(map, slim.first, [](const auto &a, const auto &b) {
+                        return a.first == b.first && C_Traits::equalInput(a.second, b.second);
+                    });
+                });
+                if (same != slims.end())
+                    same->second->insert(state);
+                else
+                    slims.emplace_back(std::move(map), &Qmin.emplace_back(C_DfaClosure{state}).m_Closure);
             }
         }
         if (Qmin.size() == Qfat.size())
@@ -551,18 +473,17 @@ void C_DFA<T_Inputs,T_Action,C_Traits>::minDfa(
                 }
             }
         }
-        if (Qmin.size() != Qfat.size())
-        {
-            Qfat.swap(Qmin);
-            changed =true;
-        }
-    } while (changed);
+        if (Qmin.size() == Qfat.size())
+            break;
+
+        Qfat.swap(Qmin);
+    }
 
     // Tagging
     tag =0;
     for (auto i = Qfat.begin(), end = Qfat.end(); i != end; ++i, ++tag)
     {
-        if (tag && i->m_Closure.find(0) != i->m_Closure.end())
+        if (tag && i->m_Closure.contains(0))
             // Q0 is always tagged 0
         {
             i->m_Tag = 0;
@@ -594,19 +515,12 @@ void C_DFA<T_Inputs,T_Action,C_Traits>::minDfa(
         for (const auto &j: i.second)
         {
             const auto value = findDfaClosure(Qfat,j.first)->m_Tag;
-            for (const auto &dst_j: dst_i)
-            {
-                if (C_Traits::equalInput(dst_j.second, j.second))
-                {
-                    if (dst_j.first == value)
-                        // Aleady added
-                        goto PostInsertion;
-
-                    throw std::runtime_error{"Contradicted mapping"};
-                }
-            }
-            C_Traits::inputUnion(dst_i[value], j.second);
-        PostInsertion:;
+            const auto same = std::ranges::find_if(dst_i, [&j](const auto &dst_j){ return C_Traits::equalInput(dst_j.second, j.second); });
+            if (same == dst_i.end())
+                C_Traits::inputUnion(dst_i[value], j.second);
+            else if (same->first != value)
+                throw std::runtime_error{"Contradicted mapping"};
+            // else already added
         }
     }
 }
@@ -630,105 +544,80 @@ int C_DFA<T_Inputs,T_Action,C_Traits>::nfa2dfa(const C_NFA<T_Inputs,T_Action,C_T
             deltaNfa([](const C_TaggedNfaClosure *a, const C_TaggedNfaClosure *b)->bool {
                 return a->m_Closure < b->m_Closure;
             });  // transition relation
-    bool    changed;
-    do
+    for (auto &q: Q) // Q grows at its end while being iterated
     {
-        changed =false;
-        for (auto &q: Q)
+        typedef std::map<C_NfaClosure,T_Inputs> C_ShiftMap;
+        C_ShiftMap map;
+        for (const auto &j: q.m_Closure)
         {
-            if (q.m_Tag)
-                continue;
-
-            typedef std::map<C_NfaClosure,T_Inputs> C_ShiftMap;
-            C_ShiftMap map;
-            q.m_Tag = true;
-            for (const auto &j: q.m_Closure)
-            {
-                auto found = nfa.delta.find(j);
-                if (found != nfa.delta.end())
-                    for (const auto &k: found->second)
+            auto found = nfa.delta.find(j);
+            if (found != nfa.delta.end())
+                for (const auto &k: found->second)
+                {
+                    if (!C_Traits::isEmptyInput(k.second.m_UserInputs))
                     {
-                        if (!C_Traits::isEmptyInput(k.second.m_UserInputs))
-                        {
-                            C_NfaClosure key;
-                            key.insert(k.first);
-                            C_Traits::inputUnion(map[key], k.second.m_UserInputs);
-                        }
+                        C_NfaClosure key;
+                        key.insert(k.first);
+                        C_Traits::inputUnion(map[key], k.second.m_UserInputs);
                     }
-            }
-            // Here map is already created with keys of state singletons and values without epsilon
-            C_ShiftMap partitionedMap;
-        MergeAgain:
-            switch (map.size())
-            {
-            case 1:
-                partitionedMap.insert(*map.begin());
-                break;
-            case 0:
-                break;
-            default: // > 1
-                for (auto i = map.begin(), end = map.end(); i != end; ++i)
-                    for (auto j = i; ++j != end;)
-                    {
-                        // Emptyness of (i - j)
-                        T_Inputs insetsect(i->second);
-                        C_Traits::inputIntersection(insetsect, j->second);
-                        if (C_Traits::isEmptyInput(insetsect))
-                            continue;
-
-                        if (map.begin() != i)
-                            // Move away the disjointed part first
-                        {
-                            partitionedMap.insert(map.begin(), i);
-                            map.erase(map.begin(), i);
-                        }
-                        C_NfaClosure key(i->first);
-                        key.insert(j->first.begin(), j->first.end());
-
-                        T_Inputs t(i->second);
-                        C_Traits::inputDifference(t, insetsect);
-                        if (C_Traits::isEmptyInput(t))
-                            map.erase(i);
-                        else
-                            i->second = t;
-
-                        t = j->second;
-                        C_Traits::inputDifference(t, insetsect);
-                        if (C_Traits::isEmptyInput(t))
-                            map.erase(j);
-                        else
-                            j->second = t;
-
-                        map[key] =insetsect;
-                        goto MergeAgain;
-                    }
-                partitionedMap.insert(map.begin(), map.end());
-            } // switch (map.size())
-            map.swap(partitionedMap);
-            /* Here map is with
-             *  keys union of which equals to union of original keys
-             * and
-             *  values which together partition the union of all original values except episilon.
-             */
-            for (const auto &j: map)
-            {
-                C_TaggedNfaClosure t(j.first);
-                createClosure(t.m_Closure, nfa.delta);
-                const C_TaggedNfaClosure *next;
-                for (const auto &k: Q)
-                    if (t.m_Closure == k.m_Closure)
-                    {
-                        next = &k;
-                        goto postAddClosure;
-                    }
-                Q.emplace_back(t); // new state t
-                next = &Q.back();
-            postAddClosure:
-                deltaNfa[&q].emplace_back(j.second, next);
-                changed =true;
-            }
+                }
         }
-    } while (changed);
+        // Here map is already created with keys of state singletons and values without epsilon
+        C_ShiftMap partitionedMap;
+    MergeAgain:
+        for (auto i = map.begin(), end = map.end(); i != end; ++i)
+            for (auto j = i; ++j != end;)
+            {
+                // Emptyness of (i - j)
+                T_Inputs insetsect(i->second);
+                C_Traits::inputIntersection(insetsect, j->second);
+                if (C_Traits::isEmptyInput(insetsect))
+                    continue;
+
+                if (map.begin() != i)
+                    // Move away the disjointed part first
+                {
+                    partitionedMap.insert(map.begin(), i);
+                    map.erase(map.begin(), i);
+                }
+                C_NfaClosure key(i->first);
+                key.insert(j->first.begin(), j->first.end());
+
+                T_Inputs t(i->second);
+                C_Traits::inputDifference(t, insetsect);
+                if (C_Traits::isEmptyInput(t))
+                    map.erase(i);
+                else
+                    i->second = t;
+
+                t = j->second;
+                C_Traits::inputDifference(t, insetsect);
+                if (C_Traits::isEmptyInput(t))
+                    map.erase(j);
+                else
+                    j->second = t;
+
+                map[key] =insetsect;
+                goto MergeAgain;
+            }
+        partitionedMap.insert(map.begin(), map.end());
+        map.swap(partitionedMap);
+        /* Here map is with
+         *  keys union of which equals to union of original keys
+         * and
+         *  values which together partition the union of all original values except episilon.
+         */
+        for (const auto &j: map)
+        {
+            C_TaggedNfaClosure t(j.first);
+            createClosure(t.m_Closure, nfa.delta);
+            auto next = std::ranges::find(Q, t.m_Closure, &C_TaggedNfaClosure::m_Closure);
+            if (next == Q.end())
+                next = Q.insert(next, std::move(t)); // new state t
+
+            deltaNfa[&q].emplace_back(j.second, &*next);
+        }
+    }
 
     int tag = 0;
     for (auto &i: Q)
@@ -737,7 +626,7 @@ int C_DFA<T_Inputs,T_Action,C_Traits>::nfa2dfa(const C_NFA<T_Inputs,T_Action,C_T
         C_Conflict conflict;
         for (const auto &j: nfa.F)
         {
-            if (i.m_Closure.find(j) != i.m_Closure.end())
+            if (i.m_Closure.contains(j))
                 conflict.insert(j.m_Tag);
         }
         if (!conflict.empty())

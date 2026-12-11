@@ -1,5 +1,4 @@
-cmake_minimum_required (VERSION 3.18)
-cmake_policy(VERSION 3.18)
+cmake_minimum_required (VERSION 3.20)
 project(bux)
 
 set(GNU_LIKE_CXX_FLAGS " -Wall -Wextra -Wshadow -Wconversion -Wno-parentheses")

@@ -5,8 +5,6 @@
 #include "bux/PartialOrdering.h"
 #include <random>           // std::mt19937
 #include <string>           // std::string
-
-#define CATCH_CONFIG_MAIN   // This tells Catch to provide a main() - only do this in one cpp file
 #include <catch2/catch_test_macros.hpp>
 
 thread_local std::mt19937 g_rng{std::random_device{"/dev/urandom"}()};
@@ -79,6 +77,21 @@ TEST_CASE("Boundary checking", "[B]")
     count = 0;
     po.getRelated([&](auto){ ++count; }, 'e');
     REQUIRE(count == 0);
+}
+
+TEST_CASE("getRelated() from one arithmetic value", "[O][B]")
+{
+    // {1, value} must not become a list of two values
+    bux::C_PartialOrdering<int> po;
+    REQUIRE(po.addOrder(1, 5));
+    REQUIRE(po.addOrder(3, 4));
+    REQUIRE(po.addOrder(7, 1));
+    size_t count = 0;
+    po.getRelated(3, [&](int i){ ++count; CHECK(i == 4); });
+    CHECK(count == 1);
+    count = 0;
+    po.getRelated([&](int i){ ++count; CHECK(i == 3); }, 4);
+    CHECK(count == 1);
 }
 
 TEST_CASE("Interface", "[I]")

@@ -5,94 +5,39 @@
 namespace bux {
 
 //
-//      Types
-//
-namespace Helper_ {
-
-template<bool FLAG_signed, class T>
-struct C_NoWrap
-{
-    static T add(T a, T b);
-};
-
-template<bool FLAG_integer, bool FLAG_signed, bool FLAG_overflow, class T>
-struct C_CmpRet
-{
-    static inline int cast(T a)
-    { return a < T()? -1: a > T() ?1: 0; }
-};
-
-} // namespace Helper_
-
-//
 //      Function Templates
 //
 template<class T>
-inline T addNoWrap(T a, T b)
+constexpr T addNoWrap(T a, T b)
 {
-    return Helper_::C_NoWrap<std::numeric_limits<T>::is_signed,T>::add(a, b);
-}
-
-template<class T>
-inline int compareReturn(T a)
-{
-    return Helper_::C_CmpRet<
-            std::numeric_limits<T>::is_integer,
-            std::numeric_limits<T>::is_signed,
-            (std::numeric_limits<T>::radix == std::numeric_limits<int>::radix &&
-            std::numeric_limits<T>::digits > std::numeric_limits<int>::digits),
-            T>::cast(a);
-}
-
-//
-//      Specialize class templates
-//
-namespace Helper_ {
-
-template<class T>
-struct C_NoWrap<true,T>
-{
-    static T add(T a, T b)
+    using C_Limits = std::numeric_limits<T>;
+    if constexpr (!C_Limits::is_signed)
+        return T(C_Limits::max() - a) > b? T(a + b): C_Limits::max();
+    else
     {
-        const bool aneg =a < T();
-        const bool bneg =b < T();
-        if (aneg != bneg)
-            return T(a +b);
+        const bool aneg = a < T();
+        if (aneg != (b < T()))
+            return T(a + b);
 
         if (aneg)
-            return  std::numeric_limits<T>::min() -a < b? T(a +b):
-                    std::numeric_limits<T>::min();
+            return C_Limits::min() - a < b? T(a + b): C_Limits::min();
 
         // a == 0 || b == 0 is considered a rare case
-        return  std::numeric_limits<T>::max() -a > b? T(a +b):
-                std::numeric_limits<T>::max();
+        return C_Limits::max() - a > b? T(a + b): C_Limits::max();
     }
-};
+}
 
 template<class T>
-struct C_NoWrap<false,T>
+constexpr int compareReturn(T a)
 {
-    static T add(T a, T b)
-    {
-        return  T(std::numeric_limits<T>::max() -a) > b? T(a +b):
-                std::numeric_limits<T>::max();
-    }
-};
-
-template<bool FLAG_signed, class T>
-struct C_CmpRet<true,FLAG_signed,false,T>
-{
-    static inline int cast(T a)
-    { return int(a); }
-};
-
-template<bool FLAG_integer, bool FLAG_overflow, class T>
-struct C_CmpRet<FLAG_integer,false,FLAG_overflow,T>
-{
-    static inline int cast(T a)
-    { return a != T()? 1: 0; }
-};
-
-} // namespace Helper_
+    using C_Limits = std::numeric_limits<T>;
+    using C_IntLimits = std::numeric_limits<int>;
+    if constexpr (C_Limits::is_integer && !(C_Limits::radix == C_IntLimits::radix && C_Limits::digits > C_IntLimits::digits))
+        return int(a);  // Every value of T fits in int
+    else if constexpr (!C_Limits::is_signed)
+        return a != T()? 1: 0;
+    else
+        return a < T()? -1: a > T()? 1: 0;
+}
 
 } //namespace bux

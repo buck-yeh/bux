@@ -4,14 +4,18 @@
 #include "StrUtil.h"
 //------------------------------------------------------------------------
 #include <cstring>          // strstr(), strlen()
+#ifdef __APPLE__
+    #include <TargetConditionals.h> // TARGET_OS_OSX
+#endif
 #ifdef _WIN32
     #include <processenv.h> // ExpandEnvironmentStringsA()
-#elif !defined(__ANDROID__) && (defined(__unix__) || defined(__unix) || defined(__gnu_linux__))
-    #include <wordexp.h>    // wordexp(), wordfree()
+#elif __has_include(<wordexp.h>) && (!defined(__APPLE__) || TARGET_OS_OSX)
+    // Bionic has no <wordexp.h>. Every Apple SDK has it, yet marks wordexp() unavailable anywhere but on macOS.
+    #include <wordexp.h>    // wordexp(), wordfree(), WRDE_NOCMD, WRDE_NOSPACE
 #else
     #define DISABLE_EXPAND_ENV_
 #endif
-#ifdef __unix__
+#if __has_include(<cxxabi.h>)
     #include <cstdlib>      // free()
     #include <cxxabi.h>     // abi::__cxa_demangle()
 #endif
@@ -46,23 +50,36 @@ const char *ord_suffix(size_t i)
 std::string expand_env(const char *s)
 /*! \param [in] s Input string containing environment variables.
     \return Expanded string
+    \exception std::runtime_error if \em s can't be expanded. Where wordexp() does the job, i.e. anywhere but
+        on Windows, \em s must expand to exactly one word and command substitution is refused instead of executed.
 */
 {
 #ifdef _WIN32
-    char buf[2048];
-    if (const auto n = ExpandEnvironmentStringsA(s, buf, sizeof buf))
-        return {buf, n};
-#elif defined(__unix__) || defined(__unix) || defined(__gnu_linux__)
-    wordexp_t p;
-    wordexp(s, &p, 0);
+    std::string ret(2048, '\0');
+    while (const auto n = ExpandEnvironmentStringsA(s, ret.data(), DWORD(ret.size())))
+    {
+        if (n < ret.size())
+            // Fit in with a spare byte, which the ANSI version may need even when n == size
+        {
+            ret.resize(std::strlen(ret.c_str()));
+            return ret;
+        }
+        ret.resize(n + 1);
+    }
+#else
+    wordexp_t p{};
+    const auto err = wordexp(s, &p, WRDE_NOCMD);    // No shell command is ever run for $(...) or `...`
     std::string ret;
     bool done{};
-    if (p.we_wordc == 1)
+    if (!err && p.we_wordc == 1)
     {
         ret = p.we_wordv[0];
         done = true;
     }
-    wordfree(&p);
+    if (!err || err == WRDE_NOSPACE)
+        // Any other failure leaves p as it was, i.e. with nothing to free
+        wordfree(&p);
+
     if (done)
         return ret;
 #endif
@@ -76,7 +93,7 @@ std::string _HRTN(const char *originalName)
 */
 {
     std::string ret;
-#ifdef __unix__
+#if __has_include(<cxxabi.h>)
     int status;
     char *const name = abi::__cxa_demangle(originalName, NULL, NULL, &status);
     if (!status)

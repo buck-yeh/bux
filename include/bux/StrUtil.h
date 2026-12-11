@@ -1,7 +1,6 @@
 #pragma once
 
 #include <concepts>     // std::regular_invocable<>
-#include <functional>   // std::function<>
 #include <stdexcept>    // std::exception
 #include <string>       // std::string
 #include <string_view>  // std::string_view
@@ -42,30 +41,19 @@ void split(const S& token_list, std::type_identity_t<std::basic_string_view<T>> 
 {
     using view_t = std::basic_string_view<T>;
     const view_t src{token_list};
+    // substr() clamps the count of npos-based length to the end of src
     for (size_t start_off = 0; start_off < src.size();)
     {
-        const auto first_not_of_off = src.find_first_not_of(splitters, start_off);
-        if (first_not_of_off == view_t::npos)
-        {
-            if (start_off < src.size())
-                apply_delim(src.substr(start_off));
+        const auto token_off = src.find_first_not_of(splitters, start_off);
+        if (start_off < token_off)
+            apply_delim(src.substr(start_off, token_off - start_off));
 
+        if (token_off == view_t::npos)
             break;
-        }
-        if (start_off < first_not_of_off)
-            apply_delim(src.substr(start_off, first_not_of_off - start_off));
 
-        start_off = first_not_of_off;
-        const auto end_off = src.find_first_of(splitters, start_off);
-        if (end_off == view_t::npos)
-        {
-            if (start_off < src.size())
-                apply_token(src.substr(start_off));
-
-            break;
-        }
-        apply_token(src.substr(start_off, end_off - start_off));
-        start_off = end_off;
+        const auto end_off = src.find_first_of(splitters, token_off);
+        apply_token(src.substr(token_off, end_off - token_off));
+        start_off = end_off; // npos ends the loop
     }
 }
 

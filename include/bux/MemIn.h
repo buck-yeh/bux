@@ -19,11 +19,7 @@ struct C_IMemBufAsMember
             const auto beg = const_cast<_CharT*>(buffer);
             this->setg(beg, beg, beg+size);
         }
-        C_IMemBuf(std::basic_string_view<_CharT,_Traits> buffer)
-        {
-            const auto beg = const_cast<_CharT*>(buffer.data());
-            this->setg(beg, beg, beg+buffer.size());
-        }
+        C_IMemBuf(std::basic_string_view<_CharT,_Traits> buffer): C_IMemBuf(buffer.data(), buffer.size()) {}
     } m_Buffer;
 
     // Ctor

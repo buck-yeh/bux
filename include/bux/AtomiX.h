@@ -17,6 +17,7 @@ public:
     // Ctor/Dtor
     C_SpinLock(std::atomic_flag &lock_);
     ~C_SpinLock() { unlock(); }
+    C_SpinLock(const C_SpinLock&) = delete;
     void operator=(const C_SpinLock&) = delete;
     void unlock();
 

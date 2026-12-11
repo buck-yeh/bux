@@ -1,15 +1,10 @@
 #pragma once
 
-#ifdef __BORLANDC__
-#   pragma warn -8058
-#   pragma warn -8027
-#endif
-
 #include <cstdint>      // uint32_t
 #include <stdexcept>    // std::runtime_error
 #include <string>       // std::string, std::to_string()
 #include <string_view>  // std::string_view
-#include <type_traits>  // std::is_base_of_v<>, std::is_arithmetic_v<>
+#include <type_traits>  // std::is_base_of_v<>, std::is_arithmetic_v<>, std::remove_cvref_t<>
 
 namespace bux {
 
@@ -30,6 +25,10 @@ enum: uint32_t
     TOKENGEN_LB
 };
 
+inline constexpr std::string_view g_escapeLetters{"abfnrtv"}, g_escapedChars{"\a\b\f\n\r\t\v"};
+    ///< A backslash followed by g_escapeLetters[i] spells g_escapedChars[i]
+static_assert(g_escapeLetters.size() == g_escapedChars.size());
+
 //
 //      Types
 //
@@ -44,9 +43,7 @@ struct C_SourcePos
 
     // Nonvirtuals
     C_SourcePos() = default;
-    C_SourcePos(std::string_view source, unsigned line, unsigned col) noexcept;
-    C_SourcePos(const C_SourcePos &a) = default;
-    C_SourcePos &operator=(const C_SourcePos &a) = default;
+    constexpr C_SourcePos(std::string_view source, unsigned line, unsigned col) noexcept: m_Source(source), m_Line(line), m_Col(col) {}
 };
 
 template<class T, template<class> class C_Ptr>
@@ -58,8 +55,6 @@ struct C_LexInfoT
 
     // Nonvirtuals
     C_LexInfoT() = default;
-    C_LexInfoT(C_LexInfoT &another): m_attr(another.m_attr), m_pos(another.m_pos) {}
-    C_LexInfoT &operator=(C_LexInfoT &another) { m_attr = another.m_attr; m_pos = another.m_pos; return *this; }
     //--------------------------------------------------------
     operator               bool() const { return bool{m_attr}; }
     operator          C_Ptr<T>&()       { return m_attr; }
@@ -145,7 +140,7 @@ struct C_LexDataT: I_LexAttr
 /*! \brief Render any copyable "type" token attribute on the fly
 */
 {
-    using value_type = std::remove_cv_t<std::remove_reference_t<T_Data>>;
+    using value_type = std::remove_cvref_t<T_Data>;
 
     // Data
     value_type  m_data;

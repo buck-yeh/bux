@@ -30,8 +30,6 @@ class C_Parser;
 typedef std::function<void(C_Parser &parser)> F_OncePostShift;
 typedef std::function<void(C_Parser&, const F_GetProduced&, C_LexPtr&, F_OncePostShift&)> FH_Reduce;
 
-class C_Parser;
-
 struct I_ParserPolicy
 {
     // Types
@@ -85,11 +83,6 @@ private:
         C_StateLR1Ptr       m_prev;
         T_StateID           m_StateID;
         T_LexID             m_TokenID;
-
-        // Nonvirtuals
-        C_StateLR1() = default;
-        C_StateLR1(C_StateLR1 &another);
-        void operator=(C_StateLR1 &another);
     };
     typedef std::vector<C_StateLR1Ptr> C_StateLR1Ptrs;
     typedef std::pair<C_StateLR1Ptr,F_OncePostShift> T_Reduced;

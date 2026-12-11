@@ -12,45 +12,22 @@ using namespace bux;
 //
 void appendAsciiLiteral(uint32_t utf32, std::string &dst)
 {
-    if (utf32 < 0x100U)
-    {
-        if (isprint(int(utf32)))
-        {
-            if (strchr("\\\'\"", int(utf32)))
-                dst += '\\';
-
-            dst += char(utf32);
-        }
-        else switch (utf32)
-        {
-        case '\a':
-            dst += "\\a";
-            break;
-        case '\b':
-            dst += "\\b";
-            break;
-        case '\f':
-            dst += "\\f";
-            break;
-        case '\n':
-            dst += "\\n";
-            break;
-        case '\r':
-            dst += "\\r";
-            break;
-        case '\t':
-            dst += "\\t";
-            break;
-        case '\v':
-            dst += "\\v";
-            break;
-        default:
-            dst += "\\x";
-            addAsHex(dst, utf32);
-        }
-    }
-    else
+    if (utf32 >= 0x100U)
         dst += to_utf8(utf32);
+    else if (isprint(int(utf32)))
+    {
+        if (strchr("\\\'\"", int(utf32)))
+            dst += '\\';
+
+        dst += char(utf32);
+    }
+    else if (const auto esc = g_escapedChars.find(char(utf32)); esc != g_escapedChars.npos)
+        dst.append({'\\', g_escapeLetters[esc]});
+    else
+    {
+        dst += "\\x";
+        addAsHex(dst, utf32);
+    }
 }
 
 }
@@ -101,19 +78,18 @@ std::string asciiLiteral(std::string_view utf8)
 void addAsHex(std::string &dst, uint32_t ch32)
 {
     static constexpr const char HEX[]{"0123456789abcdef"};
-    dst += HEX[ch32/16];
-    dst += HEX[ch32%16];
+    if (const auto upper = ch32 >> 8)
+        // Two digits per byte, the most significant byte first
+        addAsHex(dst, upper);
+
+    dst += HEX[(ch32 >> 4) & 0xf];
+    dst += HEX[ch32 & 0xf];
 }
 
 //
 //      Implement Classes
 //
 I_LexAttr::~I_LexAttr() {}
-
-C_SourcePos::C_SourcePos(std::string_view sourcePath, unsigned line, unsigned col) noexcept:
-    m_Source(sourcePath), m_Line(line), m_Col(col)
-{
-}
 
 C_IntegerLex::C_IntegerLex(std::string_view numstr, int _radix) noexcept:
     m_numStr(numstr), m_radix(_radix)

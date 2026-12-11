@@ -2,9 +2,10 @@
     Test cases are organized according to ZOMBIES rules
     http://blog.wingman-sw.com/tdd-guided-by-zombies
 */
-#include <bux/StrUtil.h>    // bux::split()
+#include <bux/StrUtil.h>    // bux::split(), HRTN(), OXCPT()
 #include <catch2/catch_test_macros.hpp>
 #include <set>              // std::set<>
+#include <stdexcept>        // std::runtime_error
 #include <vector>           // std::vector<>
 
 using namespace std::literals;
@@ -108,4 +109,12 @@ TEST_CASE("Verify the final delimeter", "[S]")
             return true;
         });
     CHECK(strs == std::vector{"Hello"s, " ("s, "world"s, ")!"s});
+}
+
+TEST_CASE("HRTN() & OXCPT() give human readable type names", "[S]")
+{
+    CHECK(HRTN(int) == "int");
+    // MSVC puts "class " in front
+    CHECK(HRTN(std::runtime_error).ends_with("std::runtime_error"));
+    CHECK(OXCPT(std::runtime_error{"oops"}).ends_with("std::runtime_error: oops"));
 }

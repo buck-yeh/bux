@@ -11,8 +11,7 @@ namespace bux {
 void C_ParserLogCount::log(E_LogLevel ll, const C_SourcePos &pos, std::string_view message)
 {
     ++m_count.at(ll);
-    static constinit char const *const LELEL_NAMES[]{"Fatal","Error","Warn","Info","Verbose"};
-    println(std::format("{} {}: {}", toStr(pos), LELEL_NAMES[ll], message));
+    println(std::format("{} {}: {}", toStr(pos), g_logLevelNames[ll], message));
 }
 
 std::string C_ParserLogCount::toStr(const C_SourcePos &pos) const
@@ -26,6 +25,33 @@ std::string C_ParserLogCount::toStr(const C_SourcePos &pos) const
 void C_ParserOStreamCount::println(const std::string &line)
 {
     m_out <<line <<'\n';
+}
+
+//
+//      Functions
+//
+std::string defaultTokenName(T_LexID token)
+/*! \param [in] token Token id which the parser policy doesn't name
+    \return Printable form of \em token shared by all parsers
+*/
+{
+    switch (token)
+    {
+    case TID_EOF:
+        return "bux::TID_EOF";
+    case ROOT_NID:
+        return "<@> aka bux::ROOT_NID";
+    default:
+        if (token >= TOKENGEN_LB)
+            return std::format("bux::TOKENGEN_LB+{}", token - TOKENGEN_LB);
+
+        auto out = std::format("0x{:x}", token);
+        if (token < 0x80)
+            // ASCII
+            out.append(" or \'").append(asciiLiteral(token)) += '\'';
+
+        return out;
+    }
 }
 
 } //namespace bux

@@ -16,8 +16,7 @@ struct C_OMemBufAsMemberT
     {
         C_OMemBuf(_CharT *buffer, size_t size)
         { this->setp(buffer, buffer+size); }
-        C_OMemBuf(std::span<_CharT> buffer)
-        { this->setp(buffer.begin(), buffer.end()); }
+        C_OMemBuf(std::span<_CharT> buffer): C_OMemBuf(buffer.data(), buffer.size()) {}
     }   m_Buffer;
 
     // Ctor

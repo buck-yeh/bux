@@ -13,6 +13,8 @@ public:
     // Nonvirtuals
     C_FileAsMemory(const std::filesystem::path& path);
     ~C_FileAsMemory();
+    C_FileAsMemory(const C_FileAsMemory&) = delete;
+    C_FileAsMemory& operator=(const C_FileAsMemory&) = delete;
     const char* data() const { return m_data; }
 
 private:

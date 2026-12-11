@@ -51,7 +51,7 @@
 ## Build from github in MacOS or any of [Linux distros](https://distrowatch.com/)
 
 1. Make sure you have installed the following tools or the likes:
-   * `cmake`(3.18 or newer)
+   * `cmake`(3.20 or newer)
    * `make`
    * `gcc`(13 or newer) or `clang`(usually thru installing xcode on MacOS)
    * `git`

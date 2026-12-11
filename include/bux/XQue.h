@@ -1,6 +1,7 @@
 #pragma once
 
-#include <cstddef>  // size_t
+#include <cstddef>  // size_t, std::max_align_t
+#include <new>      // Placement new
 #include <utility>  // std::swap()
 
 namespace bux {
@@ -8,8 +9,11 @@ namespace bux {
 //
 //      Types
 //
-template<size_t N>
+template<size_t N, size_t ALIGN = alignof(std::max_align_t)>
 class C_RawQueue
+/*! \tparam N Size of the raw storage in each node
+    \tparam ALIGN Alignment of that storage, which must suit the type constructed in it
+*/
 {
 public:
 
@@ -43,7 +47,7 @@ private:
     struct C_Link
     {
         C_Link              *m_Next{};
-        char                m_Datum[N];
+        alignas(ALIGN) char m_Datum[N];
     };
 
     // Data
@@ -55,7 +59,7 @@ private:
 };
 
 template<class T>
-class C_Queue: public C_RawQueue<sizeof(T)>
+class C_Queue: public C_RawQueue<sizeof(T), alignof(T)>
 /*! A much more succinct substitute for std::queue\<std::deque\<T\> \> or
     std::queue\<std::list\<T\> \>
 
@@ -86,8 +90,8 @@ public:
 //
 //      Implement Class Templates
 //
-template<size_t N>
-size_t C_RawQueue<N>::clearGarbage(C_Link *p)
+template<size_t N, size_t ALIGN>
+size_t C_RawQueue<N,ALIGN>::clearGarbage(C_Link *p)
 {
     size_t ret =0;
     while (p)
@@ -100,8 +104,8 @@ size_t C_RawQueue<N>::clearGarbage(C_Link *p)
     return ret;
 }
 
-template<size_t N>
-size_t C_RawQueue<N>::compact()
+template<size_t N, size_t ALIGN>
+size_t C_RawQueue<N,ALIGN>::compact()
 /*! \return Count of deletions of recycled nodes
 
     Unlink all of recycled nodes.
@@ -123,8 +127,8 @@ size_t C_RawQueue<N>::compact()
     return ret;
 }
 
-template<size_t N>
-void C_RawQueue<N>::popRaw()
+template<size_t N, size_t ALIGN>
+void C_RawQueue<N,ALIGN>::popRaw()
 {
     if (m_pFront == m_pBack)
         // Become empty
@@ -139,8 +143,8 @@ void C_RawQueue<N>::popRaw()
     }
 }
 
-template<size_t N>
-char *C_RawQueue<N>::pushRaw()
+template<size_t N, size_t ALIGN>
+char *C_RawQueue<N,ALIGN>::pushRaw()
 {
     if (m_pBack)
         // Not empty
@@ -164,8 +168,8 @@ char *C_RawQueue<N>::pushRaw()
     return m_pBack->m_Datum;
 }
 
-template<size_t N>
-void C_RawQueue<N>::splice(C_RawQueue &other)
+template<size_t N, size_t ALIGN>
+void C_RawQueue<N,ALIGN>::splice(C_RawQueue &other)
 /*! \param [in,out] other The queue the link of which are moves and appended this one.
 
     Concatenate the internal queue of \em other after this queue. The other
@@ -216,8 +220,8 @@ void C_RawQueue<N>::splice(C_RawQueue &other)
     }
 }
 
-template<size_t N>
-void C_RawQueue<N>::swap(C_RawQueue &other)
+template<size_t N, size_t ALIGN>
+void C_RawQueue<N,ALIGN>::swap(C_RawQueue &other)
 /*! \param other The other queue to swap with
 */
 {

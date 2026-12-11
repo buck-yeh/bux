@@ -2,13 +2,7 @@
 //---------------------------------------------------------------
 #include <format>           // std::format()
 #include <ostream>          // std::ostream
-#include <cinttypes>        // imaxdiv()
 #include <cstring>          // std::strcpy()
-
-#define STD_FORMAT_CHRONO_
-#ifndef STD_FORMAT_CHRONO_
-#include <ctime>            // std::localtime(), std::strftime()
-#endif
 
 #ifdef __APPLE__
 // based on https://developer.apple.com/library/archive/documentation/Porting/Conceptual/PortingUnix/compiling/compiling.html#//apple_ref/doc/uid/TP40002850-SW13
@@ -42,36 +36,30 @@ std::ostream &timestamp(std::ostream &out, T_LocalZone tz)
 */
 {
     typedef std::chrono::system_clock myclock;
-    static char YMDHMS[30];
-    static std::chrono::time_point<myclock,std::chrono::milliseconds> old_time;
-    static T_LocalZone old_tz{};
+    constexpr size_t MS_DIGITS = 3;
+    // Cached per thread since the callers are not serialized by any common lock
+    thread_local char YMDHMS[30];
+    thread_local size_t ms_end;   // End of the milliseconds within YMDHMS[]
+    thread_local std::chrono::time_point<myclock,std::chrono::milliseconds> old_time{std::chrono::milliseconds::min()};   // Never a current time
+    thread_local T_LocalZone old_tz{};
     const auto cur_time = time_point_cast<std::chrono::milliseconds>(myclock::now());
     if (cur_time != old_time || tz != old_tz)
     {
-#ifdef STD_FORMAT_CHRONO_
-        constexpr const std::string_view TIMESTAMP_FMT = "{:%Y/%m/%d %H:%M:%S}";
-        std::string tm_str;
-        if (tz)
+        const auto cur_sec = std::chrono::floor<std::chrono::seconds>(cur_time);
+        if (cur_sec != std::chrono::floor<std::chrono::seconds>(old_time) || tz != old_tz)
+            // Date and time cost way more to format than the milliseconds, hence once per second only
         {
-#if LOCALZONE_IS_TIMEZONE
-            auto ltm = tz->to_local(cur_time);
-#else
-            auto sys_t = std::chrono::system_clock::to_time_t(cur_time);
-            std::chrono::local_time<std::chrono::milliseconds> ltm(cur_time.time_since_epoch() + std::chrono::seconds(localtime(&sys_t)->tm_gmtoff));
-#endif
-            tm_str = std::format(TIMESTAMP_FMT, ltm);
+            constexpr const std::string_view TIMESTAMP_FMT = "{:%Y/%m/%d %H:%M:%S}.000";    // MS_DIGITS zeros to overwrite
+            const auto tm_str = tz? std::format(TIMESTAMP_FMT, toLocalTime(tz, cur_sec)): std::format(TIMESTAMP_FMT, cur_sec);
+            std::strcpy(YMDHMS, tm_str.c_str());
+            ms_end = tm_str.size();
+            old_tz = tz;
         }
-        else
-            tm_str = std::format(TIMESTAMP_FMT, cur_time);
+        auto ms = (cur_time - cur_sec).count();
+        for (auto i = ms_end; i > ms_end - MS_DIGITS; ms /= 10)
+            YMDHMS[--i] = char('0' + ms % 10);
 
-        std::strcpy(YMDHMS, tm_str.c_str());
-#else
-        auto d = imaxdiv(cur_time.time_since_epoch().count(), 1000);
-        time_t t = d.quot;
-        std::sprintf(YMDHMS + std::strftime(YMDHMS, sizeof YMDHMS, "%Y/%m/%d %H:%M:%S", std::localtime(&t)), ".%03" PRIdMAX, d.rem);
-#endif
         old_time = cur_time;
-        old_tz = tz;
     }
     return out <<YMDHMS;
 }

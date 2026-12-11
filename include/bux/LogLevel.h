@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string_view>  // std::string_view, std::size()
+
 namespace bux {
 
 //
@@ -19,6 +21,12 @@ static_assert(LL_ERROR < LL_WARNING);
 static_assert(LL_WARNING < LL_INFO);
 static_assert(LL_INFO < LL_DEBUG);
 static_assert(LL_DEBUG < LL_VERBOSE);
+
+//
+//      Constants
+//
+inline constexpr std::string_view g_logLevelNames[]{"Fatal", "Error", "Warn", "Info", "Debug", "Verbose"};
+static_assert(std::size(g_logLevelNames) == LL_VERBOSE + 1, "One name per E_LogLevel");
 
 } // namespace bux
 

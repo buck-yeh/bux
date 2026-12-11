@@ -5,6 +5,7 @@
 #include <unistd.h>             // lseek()
 #endif
 #include <stdexcept>            // std::runtime_error
+#include <utility>              // std::in_range()
 
 namespace bux {
 
@@ -28,11 +29,14 @@ C_FileAsMemory::C_FileAsMemory(const std::filesystem::path& path)
     if (m_fd == -1)
         throw std::runtime_error{"Failed to open \"" + path.string() + "\" for read-only"};
 
-    m_bytes = (size_t)lseek(m_fd, 0, SEEK_END);
-    auto data = mmap(nullptr, m_bytes, PROT_READ, MAP_PRIVATE, m_fd, 0);
-    if (data != MAP_FAILED)
-        m_data = static_cast<char*>(data);
-    else
+    if (const auto bytes = lseek(m_fd, 0, SEEK_END); std::in_range<size_t>(bytes))
+        // lseek() didn't fail, i.e. not -1, and the whole file is addressable
+    {
+        m_bytes = size_t(bytes);
+        if (const auto data = mmap(nullptr, m_bytes, PROT_READ, MAP_PRIVATE, m_fd, 0); data != MAP_FAILED)
+            m_data = static_cast<char*>(data);
+    }
+    if (!m_data)
         close(m_fd);
 #endif
 }

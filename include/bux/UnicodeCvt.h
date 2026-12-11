@@ -1,13 +1,12 @@
 #pragma once
 
-#include "XQue.h"       // bux::C_Queue<>
 #include <cstdint>      // std::uint8_t, std::uint16_t, std::uint32_t
 #include <functional>   // std::function<>
 #include <iosfwd>       // Forwarded std::istream
 #include <optional>     // std::optional<>
+#include <queue>        // std::queue<>
 #include <string>       // std::string
 #include <string_view>  // std::string_view
-#include <vector>       // std::vector<>
 
 #ifndef _WIN32
 #include <iconv.h>      // iconv_t
@@ -63,6 +62,8 @@ public:
     C_UnicodeIn(std::string &&s, T_Encoding codepage =0) = delete;
     C_UnicodeIn(const char *s, T_Encoding codepage =0): C_UnicodeIn(std::string_view(s), codepage) {}
     C_UnicodeIn(std::istream &in, T_Encoding codepage =0);
+    C_UnicodeIn(const C_UnicodeIn &) = delete;
+    C_UnicodeIn &operator=(const C_UnicodeIn &) = delete;
     ~C_UnicodeIn() noexcept;
 
     // Nonvirtuals
@@ -100,7 +101,7 @@ private:
 
     // Data
     C_Source                m_Src;
-    C_Queue<T_Utf32>        m_GetQ;
+    std::queue<T_Utf32>     m_GetQ;
     void                    (C_UnicodeIn::*m_ReadMethod)(){};
     T_Encoding              m_CodePage;
 #ifndef _WIN32
@@ -136,50 +137,39 @@ std::string_view to_utf8(T_Utf32 c);
 std::string to_utf8(C_UnicodeIn &&uin);
 
 template<typename T>
-std::string to_utf8(const T *ps, size_t size = 0, T_Encoding codepage = 0)
-{
-    if (!size)
-        size = std::char_traits<T>::length(ps);
-
-    std::string_view view_as_chars{reinterpret_cast<const char*>(ps), size*sizeof(T)};
-    return to_utf8(C_UnicodeIn(view_as_chars, codepage));
-}
-template<typename T>
-std::string to_utf8(const std::basic_string<T> &s, T_Encoding codepage = 0)
-{
-    std::string_view view_as_chars{reinterpret_cast<const char*>(s.data()), s.size()*sizeof(T)};
-    return to_utf8(C_UnicodeIn(view_as_chars, codepage));
-}
-template<typename T>
 std::string to_utf8(std::basic_string_view<T> s, T_Encoding codepage = 0)
 {
     std::string_view view_as_chars{reinterpret_cast<const char*>(s.data()), s.size()*sizeof(T)};
     return to_utf8(C_UnicodeIn(view_as_chars, codepage));
 }
-
 template<typename T>
-std::basic_string<T> BOM(const std::basic_string<T> &s)
+std::string to_utf8(const T *ps, size_t size = 0, T_Encoding codepage = 0)
 {
-    if constexpr (sizeof(T) > 1)
-        return T(0xFEFF) + s;
-    else
-        return (const T*)u8"\uFEFF" + s;
+    return to_utf8(std::basic_string_view<T>{ps, size? size: std::char_traits<T>::length(ps)}, codepage);
 }
+template<typename T>
+std::string to_utf8(const std::basic_string<T> &s, T_Encoding codepage = 0)
+{
+    return to_utf8(std::basic_string_view<T>{s}, codepage);
+}
+
 template<typename T>
 std::basic_string<T> BOM(std::basic_string_view<T> sv)
 {
     if constexpr (sizeof(T) > 1)
-        return T(0xFEFF) + std::basic_string<T>(sv); 
+        return T(0xFEFF) + std::basic_string<T>(sv);
     else
         return std::basic_string<T>{(const T*)u8"\uFEFF"}.append(sv);
 }
 template<typename T>
+std::basic_string<T> BOM(const std::basic_string<T> &s)
+{
+    return BOM(std::basic_string_view<T>{s});
+}
+template<typename T>
 std::basic_string<T> BOM(const T *p)
 {
-    if constexpr (sizeof(T) > 1)
-        return T(0xFEFF) + std::basic_string<T>(p);
-    else
-        return std::basic_string<T>{(const T*)u8"\uFEFF"} += p;
+    return BOM(std::basic_string_view<T>{p});
 }
 
 } // namespace bux
@@ -187,7 +177,3 @@ std::basic_string<T> BOM(const T *p)
 using bux::T_Utf32;
 using bux::T_Utf16;
 using bux::T_Utf8;
-
-static_assert(sizeof(T_Utf32) == 4);
-static_assert(sizeof(T_Utf16) == 2);
-static_assert(sizeof(T_Utf8) == 1);

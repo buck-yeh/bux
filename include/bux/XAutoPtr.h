@@ -1,7 +1,6 @@
 #pragma once
 
-#include <new>          // placement new
-#include <utility>      // std::forward<>
+#include <utility>      // std::exchange(), std::forward<>, std::swap()
 
 namespace bux {
 
@@ -78,23 +77,24 @@ C_AutoNode<T>::~C_AutoNode()
 template<class T>
 void C_AutoNode<T>::operator=(C_AutoNode &another)
 {
-    this->~C_AutoNode<T>();
-    new(this)C_AutoNode(another);
+    assign(another.m_Ptr, std::exchange(another.m_Owned, false));
 }
 
 template<class T>
 template<class T2>
 void C_AutoNode<T>::operator=(C_AutoNode<T2> &another)
 {
-    this->~C_AutoNode<T>();
-    new(this)C_AutoNode(another);
+    assign(static_cast<T*>(another.m_Ptr), std::exchange(another.m_Owned, false));
 }
 
 template<class T>
 void C_AutoNode<T>::assign(T *ptr, bool owned)
 {
-    this->~C_AutoNode<T>();
-    new(this)C_AutoNode(ptr, owned);
+    if (m_Owned)
+        delete m_Ptr;
+
+    m_Ptr = ptr;
+    m_Owned = owned;
 }
 
 template<class T>
@@ -111,13 +111,8 @@ T *C_AutoNode<T>::disown() noexcept
 template<class T>
 void C_AutoNode<T>::swap(C_AutoNode &another) noexcept
 {
-    const auto p = m_Ptr;
-    m_Ptr = another.m_Ptr;
-    another.m_Ptr = p;
-    //------------------------
-    const auto y = m_Owned;
-    m_Owned = another.m_Owned;
-    another.m_Owned = y;
+    std::swap(m_Ptr, another.m_Ptr);
+    std::swap(m_Owned, another.m_Owned);
 }
 
 template<class T>

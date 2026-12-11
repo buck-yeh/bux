@@ -62,23 +62,34 @@ private:
         std::vector<std::unique_ptr<I_ReenterableLog>>  m_loggers;
         std::list<C_NodePartition>                      m_partitions;
     };
-    friend class C_NodeProxy;
 
     struct C_LockedNodePartition;
 
+    struct FO_UnuseLog
+    {
+        void operator()(I_ReenterableLog *log) const { log->unuseLog(false); }
+    };
+    using C_UsedLog = std::unique_ptr<I_ReenterableLog,FO_UnuseLog>;   // Balances a successful useLog() unless released
+
     struct C_LockedNode
     {
-        std::vector<std::pair<I_ReenterableLog*,std::ostream*>> m_loggers;
-        std::vector<C_LockedNodePartition>                      m_partitions;
+        std::vector<std::pair<C_UsedLog,std::ostream*>> m_loggers;
+        std::vector<C_LockedNodePartition>              m_partitions;
 
         void create_from(const C_Node &node, const std::function<std::ostream*(I_ReenterableLog&)> &to_log);
         bool empty() const { return m_loggers.empty() && m_partitions.empty(); }
-        void log(std::string_view s, bool flush) const;
+        void log(std::string_view s, bool flush);
+    };
+
+    struct C_LockedFilteredNode // Not std::pair<>, whose instantiation needs ~C_LockedNode(), which needs that pair complete
+    {
+        const FC_Accept &m_accept;
+        C_LockedNode    m_node;
     };
 
     struct C_LockedNodePartition
     {
-        std::vector<std::pair<const FC_Accept&,C_LockedNode>> m_filteredNodes;
+        std::vector<C_LockedFilteredNode>               m_filteredNodes;
         C_LockedNode                                    m_elseNode;
 
         bool empty() const { return m_filteredNodes.empty() && m_elseNode.empty(); }
@@ -151,7 +162,7 @@ public:
     {
         std::lock_guard _{*m_lock};
         auto &dst = m_node->m_partitions.emplace_back();
-        dst.m_filteredNodes.emplace_back(std::piecewise_construct, std::forward_as_tuple(f), std::forward_as_tuple());
+        dst.m_filteredNodes.emplace_back(f, nullptr);
         return {*m_lock, dst};
     }
     template<typename Filters>
@@ -165,7 +176,7 @@ public:
         auto &dst = m_node->m_partitions.emplace_back();
         dst.m_filteredNodes.reserve(std::size(fs));
         for (auto &&i: fs)
-            dst.m_filteredNodes.emplace_back(std::piecewise_construct, std::forward_as_tuple(i), std::forward_as_tuple());
+            dst.m_filteredNodes.emplace_back(i, nullptr);
 
         return {*m_lock, dst};
     }

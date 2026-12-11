@@ -1,6 +1,7 @@
 #include "XException.h"
 #ifdef _WIN32
 #include "AtomiX.h"     // buc::C_SpinLock
+#include <atomic>       // std::atomic<>, std::atomic_flag
 #include <stdlib.h>     // atexit()
 #include <windows.h>
 #endif
@@ -18,20 +19,17 @@ enum
 };
 
 DWORD TLSInd_FlagsSE = TLS_OUT_OF_INDEXES;
-DWORD TLSInd_UserSE  = TLS_OUT_OF_INDEXES;
+// The filter usrSEH() replaced. SetUnhandledExceptionFilter() serves the whole process, hence one for all threads.
+std::atomic<LPTOP_LEVEL_EXCEPTION_FILTER> g_oldHook;
 
-#if defined(__BORLANDC__)
-void _USERENTRY TLSInd_Free()
-#elif defined(_MSC_VER)
+#if defined(_MSC_VER)
 void __cdecl TLSInd_Free()
 #else
 void TLSInd_Free()
 #endif
 {
     TlsFree(TLSInd_FlagsSE);
-    TlsFree(TLSInd_UserSE);
     TLSInd_FlagsSE = TLS_OUT_OF_INDEXES;
-    TLSInd_UserSE  = TLS_OUT_OF_INDEXES;
 }
 
 LONG WINAPI usrSEH(_EXCEPTION_POINTERS *pInfo)
@@ -39,7 +37,7 @@ LONG WINAPI usrSEH(_EXCEPTION_POINTERS *pInfo)
     LONG ret = EXCEPTION_CONTINUE_SEARCH;
     if (size_t(TlsGetValue(TLSInd_FlagsSE)) &USE_OLD_USER_SE_FIRST)
     {
-        if (auto oldHook = LPTOP_LEVEL_EXCEPTION_FILTER(TlsGetValue(TLSInd_UserSE)))
+        if (const auto oldHook = g_oldHook.load())
             ret =oldHook(pInfo);
     }
 
@@ -72,6 +70,9 @@ void catchSE(bool useOldHookFirst)
     The first call for a given thread hooks a home-made exception filter, which
     throws a std::exception-derived object instead of crashing the program by SE.
     Subsequent calls will not change anything.
+
+    The filter serves every thread of the process, and so does the previous filter
+    it replaced. Only \em useOldHookFirst is kept per thread.
 */
 {
     if (TLS_OUT_OF_INDEXES == TLSInd_FlagsSE)
@@ -80,7 +81,6 @@ void catchSE(bool useOldHookFirst)
         C_SpinLock       _(lock);
         if (TLS_OUT_OF_INDEXES == TLSInd_FlagsSE)
         {
-            TLSInd_UserSE   = TlsAlloc();
             TLSInd_FlagsSE  = TlsAlloc();
             atexit(TLSInd_Free);
         }
@@ -88,7 +88,10 @@ void catchSE(bool useOldHookFirst)
 
     if (!TlsGetValue(TLSInd_FlagsSE))
     {
-        TlsSetValue(TLSInd_UserSE, LPVOID(SetUnhandledExceptionFilter(usrSEH)));
+        if (const auto old_hook = SetUnhandledExceptionFilter(usrSEH); old_hook != usrSEH)
+            // Getting usrSEH back means it is hooked already: never take our own filter for the previous one
+            g_oldHook = old_hook;
+
         size_t flags = CATCH_SE_CALLED;
         if (useOldHookFirst)
             flags |= USE_OLD_USER_SE_FIRST;

@@ -1,7 +1,7 @@
 #include "UnicodeCvt.h"
 #include <bit>              // std::endian::*, std::byteswap()
 #include <charconv>         // std::to_chars()
-#include <cstring>          // memcmp()
+#include <cstring>          // memcmp(), std::memcpy()
 #include <istream>          // std::istream
 #include <memory>           // std::make_unique<>()
 #include <stdexcept>        // std::runtime_error
@@ -65,50 +65,26 @@ constinit const char *const CHSETS_UTF32BE[] = {"UTF-32BE", "UTF32BE", "UCS-4BE"
 //
 //      In-Module Functions
 //
+bool code_page_refused(int err_code) noexcept
+/*! \param [in] err_code What bux::C_UnicodeIn::ingestMBCS() left in bux::C_UnicodeIn::m_ErrCode
+    \return true if the code page just tried is either unavailable or contradicted by the bytes
+*/
+{
+    return err_code == bux::UIE_NO_UNICODE_TRANSLATION || err_code == bux::UIE_ICONV_FAIL;
+}
+
 int u32toutf8(T_Utf32 c, T_Utf8 *dst) noexcept
 {
-    int ret;
     if (c < 0x80)
         // 1 byte
     {
-        ret =1;
         *dst = T_Utf8(c);
+        return 1;
     }
-    else if (c < 0x800)
-        // 2 bytes
-    {
-        ret =2;
-        goto Encode;
-    }
-    else if (c < 0x10000)
-        // 3 bytes
-    {
-        ret =3;
-        goto Encode;
-    }
-    else if (c < 0x200000)
-        // 4 bytes
-    {
-        ret =4;
-        goto Encode;
-    }
-    else if (c < 0x4000000)
-        // 5 bytes
-    {
-        ret =5;
-        goto Encode;
-    }
-    else if (c < 0x80000000)
-        // 6 bytesguessCodePage()
-    {
-        ret =6;
-        goto Encode;
-    }
-    else
-        ret =-1;
+    const int ret = c < 0x800? 2: c < 0x10000? 3: c < 0x200000? 4: c < 0x4000000? 5: c < 0x80000000? 6: -1;
+    if (ret < 0)
+        return ret;
 
-    return ret;
-Encode:
     for (int i =ret; --i > 0;)
     {
         dst[i] = T_Utf8((c &0x3F) | 0x80);
@@ -116,6 +92,17 @@ Encode:
     }
     dst[0] = T_Utf8(c |((const unsigned char*)"\xC0\xE0\xF0\xF8\xFC")[ret-2]);
     return ret;
+}
+
+template<class T_Word>
+T_Word get_word(std::string_view buf, size_t off, bool reverse_word)
+{
+    if (off + sizeof(T_Word) > buf.size())
+        throw std::runtime_error{"End of char " + std::to_string(off + sizeof(T_Word)) + " passes end of buffer"};
+
+    auto ret = T_Word{};
+    std::memcpy(&ret, buf.data() + off, sizeof ret); // No alignment assumed
+    return reverse_word? std::byteswap(ret): ret;
 }
 
 } // namespace
@@ -212,7 +199,7 @@ int C_UnicodeIn::get(T_Utf32 &c)
     if (m_GetQ.empty())
     {
         if (m_ErrCode < 0)
-            // Error code persistsiconv --list
+            // Error code persists
             return m_ErrCode;
 
         if (m_ReadMethod)
@@ -292,25 +279,15 @@ void C_UnicodeIn::ingestMBCS()
         size_t size_ucs4 = size * 4;
         auto src = const_cast<char*>(m_Src.buffer());
         auto dst = reinterpret_cast<char*>(ucs4.get());
-        if (size_t(-1) != iconv(m_iconv, &src, &size, &dst, &size_ucs4))
-            // Fully converted
+        if (size_t(-1) != iconv(m_iconv, &src, &size, &dst, &size_ucs4) || errno == EINVAL)
+            // Converted fully (size == 0) or up to an incomplete multibyte sequence
         {
-            for (const T_Utf32 *i = ucs4.get(); i < reinterpret_cast<T_Utf32*>(dst); m_GetQ.push(*i++));
-            m_Src.pop(m_Src.size());
-        }
-        else switch (errno)
-        {
-        case EILSEQ: // invalid multibyte sequence
-            m_ErrCode = UIE_ICONV_FAIL;
-            break;
-        case EINVAL: // incomplete multibyte sequence
             for (const T_Utf32 *i = ucs4.get(); i < reinterpret_cast<T_Utf32*>(dst); m_GetQ.push(*i++));
             m_Src.pop(m_Src.size()-size);
-            break;
-        case E2BIG: // output buffer overflow, which is impossible.
-        default:
-            m_ErrCode = UIE_INTERNAL;
         }
+        else
+            // EILSEQ for invalid multibyte sequence; E2BIG (output buffer overflow) is impossible
+            m_ErrCode = errno == EILSEQ? UIE_ICONV_FAIL: UIE_INTERNAL;
 #endif
     }
 }
@@ -318,6 +295,11 @@ void C_UnicodeIn::ingestMBCS()
 void C_UnicodeIn::init()
 {
     // BOM encodings from https://en.wikipedia.org/wiki/Byte_order_mark#Byte-order_marks_by_encoding
+    const auto bom = [this](size_t bytes, void (C_UnicodeIn::*method)()) {
+        m_Src.pop(bytes);
+        m_ReadMethod = method;
+        m_BOMed = true;
+    };
     m_Src.read(4);
     switch (m_Src.size())
     {
@@ -325,15 +307,9 @@ void C_UnicodeIn::init()
         switch (m_Src.getUtf32(0, false))
         {
         case 0xFEFF: // UTF-32 with BOM
-            m_Src.pop(4);
-            m_ReadMethod = &C_UnicodeIn::readUTF32;
-            m_BOMed = true;
-            return;
+            return bom(4, &C_UnicodeIn::readUTF32);
         case 0xFFFE0000: // Reverse UTF-32 with BOM
-            m_Src.pop(4);
-            m_ReadMethod = &C_UnicodeIn::readReverseUTF32;
-            m_BOMed = true;
-            return;
+            return bom(4, &C_UnicodeIn::readReverseUTF32);
         }
         [[fallthrough]];
     case 3:
@@ -341,24 +317,15 @@ void C_UnicodeIn::init()
         switch (m_Src.getUtf16(0, false))
         {
         case 0xFEFF: // UTF-16 with BOM
-            m_Src.pop(2);
-            m_ReadMethod = &C_UnicodeIn::readUTF16;
-            m_BOMed = true;
-            return;
+            return bom(2, &C_UnicodeIn::readUTF16);
         case 0xFFFE: // Reverse UTF-16 with BOM
-            m_Src.pop(2);
-            m_ReadMethod = &C_UnicodeIn::readReverseUTF16;
-            m_BOMed = true;
-            return;
+            return bom(2, &C_UnicodeIn::readReverseUTF16);
         default:
             if (m_Src.size() >= 3 && 0 == memcmp(m_Src.buffer(), u8"\uFEFF", 3))
                 // UTF-8 with BOM
             {
-                m_Src.pop(3);
                 setCodePage(CHSETS_UTF8);
-                m_ReadMethod = &C_UnicodeIn::readCodePage;
-                m_BOMed = true;
-                return;
+                return bom(3, &C_UnicodeIn::readCodePage);
             }
 
             // Infer the encoding from first-1000-bytes chunk (UTF-8, ACP, or something else ?)
@@ -371,11 +338,10 @@ void C_UnicodeIn::init()
                 if (size && size % 4 == 0)
                 {
                     size_t n_u32_chars = 0, n_u32rev_chars = 0;
-                    const auto p_dwords = reinterpret_cast<const T_Utf32*>(m_Src.buffer());
                     const size_t n = size / 4;
                     for (size_t i = 0; i < n; ++i)
                     {
-                        if (auto u32 = p_dwords[i])
+                        if (auto u32 = m_Src.getUtf32(i, false))
                         {
                             bool matched = false;
                             if (u32 == (u32 & 0xFFFFFF))
@@ -468,7 +434,7 @@ void C_UnicodeIn::readASCII()
     if (m_CodePage)
     {
         ingestMBCS();
-        if (m_ErrCode != UIE_NO_UNICODE_TRANSLATION)
+        if (!code_page_refused(m_ErrCode))
             // Should be m_CodePage
         {
             m_ReadMethod = &C_UnicodeIn::readCodePage;
@@ -497,7 +463,7 @@ bool C_UnicodeIn::guessCodePage()
         m_ErrCode = UIE_EOF; // reset error code
         setCodePage(i);
         ingestMBCS();
-        if (m_ErrCode != UIE_NO_UNICODE_TRANSLATION)
+        if (!code_page_refused(m_ErrCode))
         {
             m_ReadMethod = &C_UnicodeIn::readCodePage;
             return true;
@@ -508,47 +474,40 @@ bool C_UnicodeIn::guessCodePage()
 
 bool C_UnicodeIn::readUTF16(C_Source &src, bool reverseWord)
 {
-    bool ret = false;
+    const auto fail = [this](int err) { m_ErrCode = err; return false; };
     src.read(2);
-    const size_t read = src.size();
-    if (read >= 2)
-    {
-        const auto uc = src.getUtf16(0,reverseWord);
-        if (0xD800 <= uc && uc < 0xDC00)
-            // Hi word of 2-word encoding
-        {
-            src.read(4);
-            if (src.size() >= 4)
-            {
-                const T_Utf16 uc2 = src.getUtf16(1,reverseWord);
-                if (0xDC00 <= uc2 && uc2 < 0xE000)
-                    // Low word of 2-word encoding
-                {
-                    src.pop(4);
-                    m_GetQ.push(T_Utf32((((uc&0x3FF)<<10)|(uc2&0x3FF))+0x10000));
-                    ret =true;
-                }
-                else
-                    // Anything lese is ill-formed
-                    m_ErrCode = UIE_ILLFORMED_UNICODE;
-            }
-            else
-                m_ErrCode = UIE_INCOMPLETE_UNICODE;
-        }
-        else if (0xDC00 <= uc && uc < 0xE000)
-            // Low word of 2-word encoding - ill-fomed
-            m_ErrCode = UIE_ILLFORMED_UNICODE;
-        else
-        {
-            src.pop(2);
-            m_GetQ.push(uc);
-            ret = true;
-        }
-    }
-    else if (read > 0)
-        m_ErrCode = UIE_INCOMPLETE_UNICODE;
+    if (!src.size())
+        // EOF
+        return false;
 
-    return ret;
+    if (src.size() < 2)
+        return fail(UIE_INCOMPLETE_UNICODE);
+
+    const auto uc = src.getUtf16(0,reverseWord);
+    if (uc < 0xD800 || 0xE000 <= uc)
+        // Single word
+    {
+        src.pop(2);
+        m_GetQ.push(uc);
+        return true;
+    }
+    if (0xDC00 <= uc)
+        // Low word of 2-word encoding comes first
+        return fail(UIE_ILLFORMED_UNICODE);
+
+    // Hi word of 2-word encoding
+    src.read(4);
+    if (src.size() < 4)
+        return fail(UIE_INCOMPLETE_UNICODE);
+
+    const T_Utf16 uc2 = src.getUtf16(1,reverseWord);
+    if (uc2 < 0xDC00 || 0xE000 <= uc2)
+        // Anything but low word is ill-formed
+        return fail(UIE_ILLFORMED_UNICODE);
+
+    src.pop(4);
+    m_GetQ.push(T_Utf32((((uc&0x3FF)<<10)|(uc2&0x3FF))+0x10000));
+    return true;
 }
 
 void C_UnicodeIn::readUTF16()
@@ -626,22 +585,12 @@ const char *C_UnicodeIn::C_Source::buffer() const noexcept
 
 T_Utf16 C_UnicodeIn::C_Source::getUtf16(size_t pos, bool reverseWord) const
 {
-    const size_t off = m_AvailBeg + pos * 2;
-    if (off + 2 > m_ReadBuf.size())
-        throw std::runtime_error{"End of char " + std::to_string(off+2) + " passes end of buffer"};
-
-    auto ret = *reinterpret_cast<const T_Utf16*>(m_ReadBuf.data() + off);
-    return reverseWord? std::byteswap(ret): ret;
+    return get_word<T_Utf16>(m_ReadBuf, m_AvailBeg + pos * sizeof(T_Utf16), reverseWord);
 }
 
 T_Utf32 C_UnicodeIn::C_Source::getUtf32(size_t pos, bool reverseWord) const
 {
-    const size_t off = m_AvailBeg + pos * 4;
-    if (off + 4 > m_ReadBuf.size())
-        throw std::runtime_error{"End of char " + std::to_string(off+4) + " passes end of buffer"};
-
-    auto ret = *reinterpret_cast<const T_Utf32*>(m_ReadBuf.data() + off);
-    return reverseWord? std::byteswap(ret): ret;
+    return get_word<T_Utf32>(m_ReadBuf, m_AvailBeg + pos * sizeof(T_Utf32), reverseWord);
 }
 
 void C_UnicodeIn::C_Source::pop(size_t bytes)

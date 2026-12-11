@@ -1,7 +1,10 @@
 #pragma once
 
+#include <algorithm>    // std::ranges::any_of(), std::ranges::find()
 #include <concepts>     // std::constructible_from<>, std::equality_comparable<>, std::invocable<>
+#include <iterator>     // std::advance()
 #include <list>         // std::list<>
+#include <utility>      // std::move(), std::pair<>
 
 namespace bux {
 
@@ -57,7 +60,7 @@ private:
     std::list<std::pair<T,T>>   m_Relation;
 
     // Nonvirtuals
-    bool find(const C_ValList &src, T t) const;
+    C_ValList collectRelated(C_ValList from, T std::pair<T,T>::*key, T std::pair<T,T>::*value, std::size_t maxDepth) const;
     void pruneLeftmost(C_ValList &l, const C_ValList &r) const;
 };
 
@@ -112,73 +115,38 @@ std::size_t C_PartialOrdering<T>::depthToLeft(T t) const
 }
 
 template<std::equality_comparable T>
-bool C_PartialOrdering<T>::find(const C_ValList &src, T t) const
-{
-    for (auto &i: src)
-        if (t == i)
-            return true;
-
-    return false;
-}
-
-template<std::equality_comparable T>
 template<class T2>
 bool C_PartialOrdering<T>::anyLeft(const T2 &R) const
 {
-    for (auto &i: m_Relation)
-        if (i.second == R)
-            return true;
-
-    return false;
+    return std::ranges::any_of(m_Relation, [&R](auto &i){ return i.second == R; });
 }
 
 template<std::equality_comparable T>
 template<class T2>
 bool C_PartialOrdering<T>::anyRight(const T2 &L) const
 {
-    for (auto &i: m_Relation)
-        if (L == i.first)
-            return true;
-
-    return false;
+    return std::ranges::any_of(m_Relation, [&L](auto &i){ return L == i.first; });
 }
 
 template<std::equality_comparable T>
 template<class T2, class F>
 void C_PartialOrdering<T>::getRelated(T2 L, F R, std::size_t maxDepth) const requires std::constructible_from<T,T2> && std::invocable<F,T>
 {
-    getRelated({1, std::forward<T2>(L)}, R, maxDepth);
+    getRelated(C_ValList{T(std::forward<T2>(L))}, R, maxDepth); // {1, L} would be a 2-element list for arithmetic T
 }
 
 template<std::equality_comparable T>
 template<class F, class T2>
 void C_PartialOrdering<T>::getRelated(F L, T2 R, std::size_t maxDepth) const requires std::constructible_from<T,T2> && std::invocable<F,T>
 {
-    getRelated(L, {1, std::forward<T2>(R)}, maxDepth);
+    getRelated(L, C_ValList{T(std::forward<T2>(R))}, maxDepth); // {1, R} would be a 2-element list for arithmetic T
 }
 
 template<std::equality_comparable T>
 template<class F>
 void C_PartialOrdering<T>::getRelated(C_ValList L, F R, std::size_t maxDepth) const requires std::invocable<F,T>
 {
-    std::size_t oldSize = 0;
-    C_ValList dst;
-    for (std::size_t depth = 0; !maxDepth || depth < maxDepth; ++depth)
-    {
-        for (auto &i: m_Relation)
-            for (auto &j: L)
-                if (j == i.first)
-                    addUnique(dst, i.second);
-
-        if (oldSize == dst.size())
-            break;
-
-        auto iDst = dst.begin();
-        std::advance(iDst, oldSize);
-        L.assign(iDst, dst.end());
-        oldSize = dst.size();
-    }
-    for (auto &i: dst)
+    for (auto &i: collectRelated(std::move(L), &std::pair<T,T>::first, &std::pair<T,T>::second, maxDepth))
         R(i);
 }
 
@@ -186,25 +154,37 @@ template<std::equality_comparable T>
 template<class F>
 void C_PartialOrdering<T>::getRelated(F L, C_ValList R, std::size_t maxDepth) const requires std::invocable<F,T>
 {
+    for (auto &i: collectRelated(std::move(R), &std::pair<T,T>::second, &std::pair<T,T>::first, maxDepth))
+        L(i);
+}
+
+template<std::equality_comparable T>
+auto C_PartialOrdering<T>::collectRelated(C_ValList from, T std::pair<T,T>::*key, T std::pair<T,T>::*value, std::size_t maxDepth) const -> C_ValList
+/*! \param [in] from Nodes to start with
+    \param [in] key Member of relation pair to match nodes in \em from
+    \param [in] value Member of relation pair to collect as related
+    \param [in] maxDepth Max count of relations to follow, 0 for unlimited
+    \return Related nodes in the order of discovery
+*/
+{
     std::size_t oldSize = 0;
     C_ValList dst;
     for (std::size_t depth = 0; !maxDepth || depth < maxDepth; ++depth)
     {
         for (auto &i: m_Relation)
-            for (auto &j: R)
-                if (j == i.second)
-                    addUnique(dst, i.first);
+            for (auto &j: from)
+                if (j == i.*key)
+                    addUnique(dst, i.*value);
 
         if (oldSize == dst.size())
             break;
 
         auto iDst = dst.begin();
         std::advance(iDst, oldSize);
-        R.assign(iDst, dst.end());
+        from.assign(iDst, dst.end());
         oldSize = dst.size();
     }
-    for (auto &i: dst)
-        L(i);
+    return dst;
 }
 
 template<std::equality_comparable T>
@@ -266,28 +246,14 @@ void C_PartialOrdering<T>::makeLinear(F apply, E_MakeLinearPolicy policy) const 
         }
 
         pruneLeftmost(l, r);
-        switch (policy)
-        {
-        case MLP_BREADTH_FIRST:
-            q.splice(q.end(), l);
-            break;
-        case MLP_DEPTH_FIRST:
-            q.splice(q.begin(), l);
-            break;
-        }
+        q.splice(policy == MLP_DEPTH_FIRST? q.begin(): q.end(), l);
     }
 }
 
 template<std::equality_comparable T>
 void C_PartialOrdering<T>::pruneLeftmost(C_ValList &l, const C_ValList &r) const
 {
-    for (auto i = l.begin(), end = l.end(); i != end;)
-    {
-        if (find(r, *i))
-            i = l.erase(i);
-        else
-            ++i;
-    }
+    l.remove_if([&r](const T &t){ return std::ranges::find(r, t) != r.end(); });
 }
 
 template<std::equality_comparable T>

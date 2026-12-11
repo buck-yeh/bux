@@ -1,5 +1,6 @@
 #include "ScannerBase.h"
 #include <charconv>         // std::from_chars()
+#include <system_error>     // std::errc
 
 namespace bux {
 
@@ -35,53 +36,30 @@ size_t parseEscapeChar(std::string_view s, uint32_t &c, size_t pos)
 
     auto i = pos;
     c = static_cast<unsigned char>(s[i++]);
-    if (c == '\\' && i < n)
+    if (c != '\\' || i >= n)
+        return i - pos;
+
+    const auto cc = static_cast<unsigned char>(s[i++]);
+    if (const auto esc = g_escapeLetters.find(char(cc)); esc != g_escapeLetters.npos)
     {
-        const unsigned char cc = static_cast<unsigned char>(s[i++]);
-        int radix;
-        switch (cc)
+        c = static_cast<unsigned char>(g_escapedChars[esc]);
+        return i - pos;
+    }
+    const bool hex = cc == 'x' || cc == 'u' || cc == 'U';
+    if (hex || ('0' <= cc && cc <= '7'))
+    {
+        const auto start = s.data() + i - (hex? 0: 1); // An octal sequence starts from cc itself
+        if (const auto [end, ec] = std::from_chars(start, s.data() + n, c, hex? 16: 8); end != start)
         {
-        case 'a':
-            c = '\a';
-            break;
-        case 'b':
-            c = '\b';
-            break;
-        case 'f':
-            c = '\f';
-            break;
-        case 'n':
-            c = '\n';
-            break;
-        case 'r':
-            c = '\r';
-            break;
-        case 't':
-            c = '\t';
-            break;
-        case 'v':
-            c = '\v';
-            break;
-        case 'x':
-        case 'u':
-        case 'U':
-            radix = 16;
-            goto DecodeDigits;
-        default:
-            if (cc < '0' || '7' < cc)
-                goto WastedBackslash;
-            radix = 8;
-            --i;
-        DecodeDigits:
-            if (const auto start = s.data() + i; auto off = std::from_chars(start, s.data()+s.size(), c, radix).ptr - start)
-            {
-                i += size_t(off);
-                break;
-            }
-        WastedBackslash:
-            c = cc;
+            const auto len = size_t(end - s.data()) - pos;
+            if (ec == std::errc::result_out_of_range)
+                // All digits are consumed but c is left untouched, i.e. there is no value to return
+                throw std::runtime_error{"Escape sequence " + std::string{s.substr(pos, len)} + " out of range"};
+
+            return len;
         }
     }
+    c = cc; // Wasted backslash
     return i - pos;
 }
 

@@ -5,6 +5,7 @@
 */
 
 #include "ParserBase.h" // bux::FC_GetRelLexT<>, LexBase.h
+#include <algorithm>    // std::ranges::lower_bound()
 #include <memory>       // std::shared_ptr<>
 #include <vector>       // std::vector<>
 
@@ -34,10 +35,7 @@ std::vector<T_Value> index2values(U_K2V<T_Key,T_Value> k2v, T_ValueOrSize valOrS
         // (-valOrSz) is size of index array
     {
         const auto end = k2v.m_table - valOrSz;
-        auto found = std::lower_bound(k2v.m_table, end, key,
-            [](C_KVPair<T_Key,T_Value> a, T_LexID b)->bool {
-                return a.m_key < b;
-            });
+        auto found = std::ranges::lower_bound(k2v.m_table, end, key, {}, &C_KVPair<T_Key,T_Value>::m_key);
         while (found < end && found->m_key == key)
         {
             ret.emplace_back(found->m_value);
@@ -72,10 +70,7 @@ std::shared_ptr<C_LexDataT<T>> tryDupLex(const std::shared_ptr<const I_LexAttr> 
 template<class T>
 std::shared_ptr<C_LexDataT<T>> tryDupLex(const C_LexInfoT<const I_LexAttr,std::shared_ptr> &lex)
 {
-    if (auto t = tryUnlex<T>(lex))
-        return std::make_shared<C_LexDataT<T>>(*t);
-
-    return {};
+    return tryDupLex<T>(lex.m_attr);
 }
 
 } // namespace GLR
