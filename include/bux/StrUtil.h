@@ -22,7 +22,9 @@ using string_char_t = typename decltype(std::basic_string_view{std::declval<cons
 //      Externs
 //
 const char *ord_suffix(size_t i);
+#if defined(_WIN32) || (__has_include(<wordexp.h>) && (!defined(__APPLE__) || TARGET_OS_OSX))
 std::string expand_env(const char *s);
+#endif
 
 std::string _HRTN(const char *originalName);
 std::string OXCPT(const std::exception &e);
