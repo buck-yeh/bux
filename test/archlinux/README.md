@@ -45,7 +45,7 @@
    ~~~
 
 5. Now you can create a new release [upstream](https://github.com/buck-yeh/bux/releases)
-6. Copy `PKGBUILD` to the [AUR downstream working folder](https://wiki.archlinux.org/title/AUR_submission_guidelines), for example mine is in `~/AUR/bux.git`.
+6. Copy `PKGBUILD` to the [AUR downstream working folder](https://wiki.archlinux.org/title/AUR_submission_guidelines), for example mine is in `~/AUR/bux`.
 7. With the release/tag name, say `1.7.0`, edit `$pkgver` in `PKGBUILD`
 
    ~~~PKGBUILD

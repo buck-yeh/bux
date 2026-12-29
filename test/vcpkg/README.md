@@ -1,14 +1,14 @@
 # How to PR
 
-1. Fork [vcpcg main page](https://github.com/microsoft/vcpkg), named `vcpkg.fork`.
+1. Fork [vcpkg main page](https://github.com/microsoft/vcpkg), named `vcpkg`.
 2. ~~~bash
-   git clone https://github.com/buck-yeh/vcpkg.fork.git
-   cd vcpkg.fork
+   git clone https://github.com/buck-yeh/vcpkg.git
+   cd vcpkg
    ./bootstrap-vcpkg.sh
    ~~~
-3. (This is just for me) Copy `.geany` backup into `vcpkg.fork/` so that I can __Project > Recent Projects > {MyPath}/vcpkg.fork/.geany__ to reopen relevant files all in once.
+3. (This is just for me) Copy `.geany` backup into `vcpkg/` so that I can __Project > Recent Projects > {MyPath}/vcpkg/.geany__ to reopen relevant files all in once.
 4. Update files in `ports/buck-yeh-bux/`:
-   * Update `REF` in `portfile.cmake` with the commit full hash of [release](https://github.com/buck-yeh/bux/releases/tag/1.6.5) and zero `SHA512` intentionally:
+   * Zero `SHA512` in `portfile.cmake` intentionally. `REF` needs no change since it always follows "version" in `vcpkg.json`:
 
    ~~~cmake
    vcpkg_from_github(
@@ -20,7 +20,7 @@
    )
    ~~~
 
-   * Set "version" right in `vcpkg.json`
+   * Set "version" in `vcpkg.json` to the tag name of the new [release](https://github.com/buck-yeh/bux/releases)
 
 5. In terminal under the working folder `./vcpkg build buck-yeh-bux` to get the expected error:
 
@@ -68,7 +68,7 @@
    git rev-parse HEAD:ports/buck-yeh-bux
    ~~~
 
-9. Add the new revision on the top of "versions", along with all of prervious PR'ed revisions, in `versions/b-/buck-yeh-bux.json`:
+9. Add the new revision on the top of "versions", along with all of previous PR'ed revisions, in `versions/b-/buck-yeh-bux.json`:
 
    ~~~json
    {
@@ -85,35 +85,12 @@
 
    _p.s._ `1fd8af12a04b806faa041b8631ac34dc8c535b41` is the exact output from **8.**
 
-10. Stage, amend, push them all and issue a PR -- In the [forked vcpcg main page](https://github.com/buck-yeh/vcpkg.fork), click **Contribute**, click **Open pull request**
+   _p.s._ Alternatively, `./vcpkg x-add-version buck-yeh-bux` does both **7.** and **9.** after the commit of **8.**
+
+10. Stage, amend, push them all and issue a PR -- In the [forked vcpkg main page](https://github.com/buck-yeh/vcpkg), click **Contribute**, click **Open pull request**
     * Name the title `[buck-yeh-bux] Update to <new-release-tag-name>`
-    * Replace `**Describe the pull request**` with the actual release note text.
-    * Replace the rest of template with the following canned answers:
-
-        ~~~gfm
-        - #### What does your PR fix?
-          Nothing
-
-        - #### Which triplets are supported/not supported? Have you updated the [CI baseline](https://github.com/microsoft/vcpkg/blob/master/scripts/ci.baseline.txt)?
-          Supported
-          - x64-windows
-          - x64-windows-static
-          - x64-windows-static-md
-          - x86-windows
-          - x86-windows-static
-          - x86-windows-static-md
-         
-          No
-
-        - #### Does your PR follow the [maintainer guide](https://github.com/microsoft/vcpkg/blob/master/docs/maintainers/maintainer-guide.md)?
-          Yes
-
-        - #### If you have added/updated a port: Have you run `./vcpkg x-add-version --all` and committed the result?
-          Yes
-
-        **If you are still working on the PR, open it as a Draft: https://github.blog/2019-02-14-introducing-draft-pull-requests/**
-        ~~~
-
+    * Begin the description with the actual release note text.
+    * The rest of template is all HTML comments. Uncomment the checklist for updating an existing port, check every box of it, and delete the others, including the checklist for adding a new port and line `END OF PORT UPDATE CHECKLIST (delete this line)`.
     * Done!
 
 11. Fixed subsequently reported errors patiently. The PR will eventually get merged, by AUTHORITY of course.
